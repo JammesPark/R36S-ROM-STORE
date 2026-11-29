@@ -335,29 +335,82 @@ local function run()
   -- 2) download (em segundo plano, com acompanhamento) ---------------------
   send({ t = "phase", phase = "download", total = expected })
   os.remove(PART); os.remove(RCF); os.remove(PIDF)
-  sh("sh " .. shq(job.fetch_sh) .. " get " .. shq(job.url) .. " " .. shq(PART) .. " "
-    .. shq(PIDF) .. " " .. shq(RCF) .. " >" .. shq(WORK .. "/fetch.log") .. " 2>&1 &")
+  local wrapper_rc = RCF .. ".wrapper"
+  local owner_file = PIDF .. ".owner"
+  local cancel_file = RCF .. ".cancel"
+  -- Mesmo se fetch.sh sair sem escrever o resultado, o wrapper registra sua saída.
+  local command = "( sh " .. shq(job.fetch_sh) .. " get " .. shq(job.url) .. " " .. shq(PART) .. " "
+    .. shq(PIDF) .. " " .. shq(RCF) .. "; r=$?; printf '%s\\n' \"$r\" > "
+    .. shq(wrapper_rc .. ".tmp") .. " && mv -f " .. shq(wrapper_rc .. ".tmp") .. " " .. shq(wrapper_rc)
+    .. " ) >" .. shq(WORK .. "/fetch.log") .. " 2>&1 &"
+  if not sh(command) then return fail("net_error", "Não foi possível iniciar o downloader") end
 
-  local last_push = -1
+  local function status()
+    for _, path in ipairs({wrapper_rc, RCF}) do
+      local s = read_all(path)
+      local rc = s and tonumber(s:match("^%s*(%d+)%s*$"))
+      if rc then return rc end
+    end
+  end
+  local function live_pid(path)
+    local pid = (read_all(path) or ""):match("^%s*(%d+)%s*$")
+    if not pid or tonumber(pid) <= 1 then return nil end
+    -- Não sinalizar PID reciclado ou pertencente a outro aplicativo.
+    local argv = read_all("/proc/" .. pid .. "/cmdline")
+    if argv and ("\\0" .. argv):find("\\0" .. PART .. "\\0", 1, true) then return pid end
+  end
+  local function stop_download()
+    local f = io.open(cancel_file, "wb")
+    if f then f:write("1"); f:close() end
+    local owner = live_pid(owner_file)
+    if owner then sh("kill -TERM " .. owner .. " 2>/dev/null") end
+    local child = live_pid(PIDF)
+    if child then sh("kill -TERM " .. child .. " 2>/dev/null") end
+    for _ = 1, 40 do
+      if status() ~= nil then return true end
+      love.timer.sleep(0.1)
+    end
+    -- Não deixar o downloader ativo continuar a escrever depois do erro.
+    child = live_pid(PIDF)
+    if child then sh("kill -KILL " .. child .. " 2>/dev/null") end
+    owner = live_pid(owner_file)
+    if owner then sh("kill -KILL " .. owner .. " 2>/dev/null") end
+    for _ = 1, 20 do
+      if status() ~= nil then return true end
+      love.timer.sleep(0.1)
+    end
+    return not live_pid(owner_file) and not live_pid(PIDF)
+  end
+
+  local last_push, last_change = -1, love.timer.getTime()
+  local full_since
   local rc
   while true do
     love.timer.sleep(0.25)
-    local s = read_all(RCF)
-    if s and s:match("%d+") then rc = tonumber(s:match("%d+")); break end
     if check_cancel() then
-      local pid = (read_all(PIDF) or ""):match("%d+")
-      if pid then sh("kill " .. pid .. " 2>/dev/null") end
-      -- espera o script terminar
-      for _ = 1, 40 do
-        love.timer.sleep(0.1)
-        if read_all(RCF) then break end
-      end
-      return cancel_done()
+      if stop_download() then return cancel_done() end
+      log("download: cancelamento sem confirmação; temporário preservado")
+      send({t="error",code="net_error",detail="Downloader não encerrou; reinicie a loja."})
+      return
     end
+    rc = status()
+    if rc ~= nil then break end
+    local now = love.timer.getTime()
     local done = fsize(PART) or 0
     if done ~= last_push then
       send({ t = "progress", phase = "download", done = done, total = expected })
-      last_push = done
+      last_push, last_change = done, now
+    end
+    if job.server_size and done >= job.server_size then full_since = full_since or now
+    else full_since = nil end
+    local reason
+    if full_since and now-full_since >= 90 then reason = "Sem confirmação após receber o tamanho esperado."
+    elseif now-last_change >= 300 then reason = "Sem transferência de dados por 5 minutos." end
+    if reason then
+      log("download: limite de espera", reason, "bytes", done, "esperado", tostring(expected))
+      if stop_download() then return fail("net_error", reason) end
+      send({t="error",code="net_error",detail=reason .. " Downloader não encerrou."})
+      return
     end
   end
 

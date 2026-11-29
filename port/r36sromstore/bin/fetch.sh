@@ -59,14 +59,14 @@ fi
 # O feed oficial fornece tamanho e SHA-256. O transporte exige HTTPS com
 # certificado válido também nos redirecionamentos para os arquivos da release.
 if [ "$MODE" = "get-ota" ]; then
-  curl --proto '=https' --proto-redir '=https' --fail --silent --show-error \
+  curl -q --proto '=https' --proto-redir '=https' --fail --silent --show-error \
     --location --connect-timeout 15 --speed-limit 1 --speed-time 60 \
-    --retry 2 --output "$3" -- "$URL" &
+    --max-time 600 --retry 0 --output "$3" -- "$URL" &
   pid=$!
   echo "$pid" > "$4"
   wait "$pid"
   rc=$?
-  echo "$rc" > "$5"
+  printf '%s\n' "$rc" > "$5.tmp" && mv -f "$5.tmp" "$5"
   exit "$rc"
 fi
 
@@ -82,8 +82,17 @@ MAXT="${6:-0}"
 
 rm -f "$RCFILE"
 mkdir -p "$(dirname "$OUTFILE")" 2>/dev/null
-
-trap 'echo 143 > "$RCFILE"; exit 143' TERM INT
+CPID=""
+finish() { printf '%s\n' "$1" > "$RCFILE.tmp" && mv -f "$RCFILE.tmp" "$RCFILE"; }
+cancel() {
+  trap '' TERM INT
+  if [ -n "$CPID" ]; then kill -TERM "$CPID" 2>/dev/null; wait "$CPID" 2>/dev/null; fi
+  finish 143
+  exit 143
+}
+trap cancel TERM INT
+printf '%s\n' "$" > "$PIDFILE.owner"
+[ ! -e "$RCFILE.cancel" ] || cancel
 
 run_dl() {
   # $1 = extra flags (ex.: -k). Roda em segundo plano e espera, para que o PID
@@ -92,27 +101,32 @@ run_dl() {
     if [ "$MAXT" -gt 0 ] 2>/dev/null; then MT="--max-time $MAXT"; else MT=""; fi
     if [ -s "$OUTFILE" ]; then RESUME="-C -"; else RESUME=""; fi
     # shellcheck disable=SC2086
-    curl -L -f -s -S --connect-timeout 20 --speed-limit 1 --speed-time 60 $MT $RESUME $1 \
+    curl -q -L -f -s -S --connect-timeout 20 --speed-limit 1 --speed-time 60 $MT $RESUME $1 \
       -A "$UA" -o "$OUTFILE" "$URL" &
   elif have wget; then
     W=""
     [ -n "$1" ] && W="--no-check-certificate"
     # shellcheck disable=SC2086
-    wget -q -c -T 30 $W -U "$UA" -O "$OUTFILE" "$URL" &
+    wget -q -c -t 1 -T 30 $W -U "$UA" -O "$OUTFILE" "$URL" &
   else
-    echo 127 > "$RCFILE"
+    finish 127
     exit 127
   fi
   CPID=$!
-  echo "$CPID" > "$PIDFILE"
+  printf '%s\n' "$CPID" > "$PIDFILE"
+  if [ -e "$RCFILE.cancel" ]; then cancel; fi
   wait "$CPID"
-  return $?
+  result=$?
+  CPID=""
+  rm -f "$PIDFILE"
+  return "$result"
 }
 
 ATTEMPT=0
 FLAGS=""
 RC=1
 while [ $ATTEMPT -lt 4 ]; do
+  [ ! -e "$RCFILE.cancel" ] || cancel
   ATTEMPT=$((ATTEMPT + 1))
   run_dl "$FLAGS"
   RC=$?
@@ -131,5 +145,5 @@ while [ $ATTEMPT -lt 4 ]; do
   break
 done
 
-echo "$RC" > "$RCFILE"
+finish "$RC"
 exit "$RC"

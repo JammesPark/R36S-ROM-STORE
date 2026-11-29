@@ -239,12 +239,15 @@ function O.draw_install(app, j)
   elseif j.phase == "download" then
     label = L("Baixando arquivo")
     if j.total and j.total > 0 then
-      frac = j.done / j.total
+      frac = math.min(0.99, j.done / j.total)
       detail = string.format(L("%s de %s"), U.format_bytes(j.done), U.format_bytes(j.total))
+      if j.done >= j.total then
+        label = L("Finalizando download")
+      end
     else
       detail = U.format_bytes(j.done) .. L(" recebidos")
     end
-    if j.speed and j.speed > 0 then
+    if j.speed and j.speed > 0 and not (j.total and j.done >= j.total) then
       detail = detail .. "  •  " .. U.format_speed(j.speed)
       if j.eta then detail = detail .. L("  •  faltam ") .. U.format_time(j.eta) end
     end

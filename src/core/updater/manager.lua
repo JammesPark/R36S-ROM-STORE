@@ -191,10 +191,18 @@ function M.update()
   local j = M.job
   local m = M.out_ch:pop()
   while m do
-    if m.t == "phase" then j.phase = m.phase; j.done, j.total = 0, m.total
+    if m.t == "log" then
+      U.log("Atualizações:", m.detail)
+      pcall(function()
+        local path=C.APP_DIR .. "/logs"
+        os.execute("mkdir -p " .. U.shq(path) .. " 2>/dev/null")
+        local f=io.open(path .. "/ota_ultimo.log", j.ota_logged and "a" or "w")
+        if f then f:write(os.date("%Y-%m-%d %H:%M:%S "),tostring(m.detail),"\n"); f:close(); j.ota_logged=true end
+      end)
+    elseif m.t == "phase" then j.phase = m.phase; j.done, j.total = 0, m.total; j.speed, j.last_t, j.last_done = 0, nil, nil
     elseif m.t == "progress" then
       local now = love.timer.getTime()
-      if j.op == "download" and j.last_t and now > j.last_t then
+      if j.op == "download" and j.phase == "download" and j.last_t and now > j.last_t then
         local inst = (m.done - (j.last_done or 0)) / (now - j.last_t)
         j.speed = j.speed > 0 and (j.speed * 0.7 + inst * 0.3) or inst
       end
@@ -216,6 +224,11 @@ function M.update()
       return
     end
     m = M.out_ch:pop()
+  end
+  if not M.thread:isRunning() and M.out_ch:getCount()==0 then
+    j.error_code,j.detail="internal","worker exited without completion"
+    U.log("Atualizações:",j.detail)
+    finish("error")
   end
 end
 

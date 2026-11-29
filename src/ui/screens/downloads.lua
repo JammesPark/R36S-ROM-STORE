@@ -59,8 +59,12 @@ local function detail_line(e)
     else
       parts[#parts + 1] = U.format_bytes(e.done or 0) .. L(" baixados (tamanho total desconhecido)")
     end
-    if e.speed and e.speed > 0 then parts[#parts + 1] = U.format_speed(e.speed) end
-    if e.eta then parts[#parts + 1] = L("faltam ") .. U.format_time(e.eta) end
+    if e.total and e.total > 0 and (e.done or 0) >= e.total then
+      parts[#parts + 1] = L("Finalizando download")
+    else
+      if e.speed and e.speed > 0 then parts[#parts + 1] = U.format_speed(e.speed) end
+      if e.eta then parts[#parts + 1] = L("faltam ") .. U.format_time(e.eta) end
+    end
   elseif e.phase == "extract" and e.total and e.total > 0 then
     parts[#parts + 1] = string.format(L("%d de %d itens extraídos"), e.done or 0, e.total)
   elseif e.phase == "install" and e.total and e.total > 0 then

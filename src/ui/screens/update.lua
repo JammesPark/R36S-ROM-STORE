@@ -39,17 +39,18 @@ function S:draw()
 
   if downloading() then
     local j = Manager.job
-    center(T.f.pix16, L("BAIXANDO..."), y + 90, T.c.yellow)
+    local transferring = j.phase == nil or j.phase == "download"
+    center(T.f.pix16, transferring and L("BAIXANDO...") or (j.phase == "integrity" and L("VERIFICANDO...") or L("Finalizando")), y + 90, T.c.yellow)
     center(T.f.body, Manager.PHASE[j.phase or "download"] or "", y + 124, T.c.text)
-    local frac = (j.total and j.total > 0) and math.min(1, j.done / j.total) or nil
+    local frac = transferring and (j.total and j.total > 0) and math.min(1, j.done / j.total) or nil
     if frac then G.progress(x + 60, y + 154, w - 120, 12, frac, T.c.accent2)
     else G.progress_busy(x + 60, y + 154, w - 120, 12, App.t, T.c.accent2) end
     local info = U.format_bytes(j.done) .. (j.total and (L(" de ") .. U.format_bytes(j.total)) or "")
       .. (frac and string.format("  (%d%%)", math.floor(frac * 100)) or "")
       .. ((j.speed or 0) > 0 and ("  •  " .. U.format_speed(j.speed)) or "")
-    center(T.f.small, info, y + 176, T.c.dim)
+    if transferring then center(T.f.small, info, y + 176, T.c.dim) end
     center(T.f.small, L("O pacote vai para a pasta update. Nada é instalado sem a sua confirmação."), y + 220, T.c.faint)
-    hints = j.phase == "download" and { { "b", L("Cancelar download") } } or {}
+    hints = { { "b", L("Cancelar download") } }
   elseif self.dl_error then
     center(T.f.pix16, L("FALHA NO DOWNLOAD"), y + 100, T.c.red)
     center(T.f.body, self.dl_error, y + 140, T.c.text)

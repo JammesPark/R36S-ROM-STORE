@@ -1,5 +1,14 @@
 # Histórico de versões
 
+## [0.7.3-beta] - 2026-11-29
+
+- Correção emergencial de downloads de ROMs presos no último percentual: confirmação explícita da saída do downloader, limites de inatividade e de finalização, cancelamento supervisionado e liberação da fila em caso de encerramento anormal. A instalação só prossegue após sucesso do download; os 100% não são simulados.
+
+- Correção da espera indefinida no download OTA: finalização, limites de espera e verificação de tamanho e SHA-256 de cópia isolada.
+- Reutilização de pacote completo previamente validado, nova tentativa em falhas transitórias e fases de progresso distintas.
+- Menor consumo de memória na verificação quando sha256sum está disponível; diagnóstico em logs/ota_ultimo.log.
+- LivePix, Telegram, catálogo, temas e dados do usuário preservados.
+
 ## [0.7.2-beta] - 2026-11-26
 
 - Novo grupo oficial do Telegram na tela Sobre: https://t.me/r36sportsromstorebr.

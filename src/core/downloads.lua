@@ -235,6 +235,9 @@ function D.update()
     st.state = "active"
     if (j.phase == "download" or j.phase == "extract" or j.phase == "install") and j.total and j.total > 0 then
       st.pct = math.floor(U.clamp((j.done or 0) / j.total, 0, 1) * 100)
+      if j.phase == "download" then st.pct = math.min(99, st.pct) end
+    elseif j.phase == "verify" then
+      st.pct = nil
     end
   end
   if not e.started then e.started = love.timer.getTime() end
@@ -415,7 +418,8 @@ function D.percent(e)
   if e.state == "done" then return 100 end
   if not e.job then return nil end
   if e.total and e.total > 0 and (e.phase == "download" or e.phase == "extract" or e.phase == "install") then
-    return math.floor(U.clamp(e.done / e.total, 0, 1) * 100)
+    local pct = math.floor(U.clamp(e.done / e.total, 0, 1) * 100)
+    return e.phase == "download" and math.min(99, pct) or pct
   end
   return nil
 end

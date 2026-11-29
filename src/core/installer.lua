@@ -146,7 +146,7 @@ local function update_speed(j, now)
   if #s >= 2 and s[#s][1] > s[1][1] then
     j.speed = (s[#s][2] - s[1][2]) / (s[#s][1] - s[1][1])
     if j.total and j.total > 0 and j.speed > 0 then
-      j.eta = (j.total - j.done) / j.speed
+      j.eta = math.max(0, j.total - j.done) / j.speed
     else
       j.eta = nil
     end
@@ -167,7 +167,8 @@ function I.update()
     if m.t == "phase" then
       j.phase = m.phase
       j.done = 0
-      if m.total then j.total = m.total end
+      j.total = m.total
+      j.eta = nil
       if m.phase == "download" then j.samples = {}; j.speed = 0; j.eta = nil end
     elseif m.t == "progress" then
       j.phase = m.phase or j.phase
@@ -198,6 +199,15 @@ function I.update()
     end
     m = j.out_ch:pop()
   end
+  -- Uma thread encerrada sem resultado não pode bloquear a fila.
+  -- Drene novamente no próximo update se houver mensagem publicada na corrida.
+  if not j.finished and not j.thread:isRunning() and j.out_ch:getCount() == 0 then
+    if j.silent_exit then
+      j.finished, j.result = true, "error"
+      j.error_code = "internal"
+      j.error = I.error_text("internal", "Instalador encerrou sem resultado.")
+    else j.silent_exit = true end
+  else j.silent_exit = nil end
 end
 
 --- capa do port na lista de Ports do EmulationStation (gamelist.xml)

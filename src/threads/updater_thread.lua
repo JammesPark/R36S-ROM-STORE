@@ -451,6 +451,14 @@ function ops.restore()
 end
 
 function ops.download()
+  if job.strict_tls then
+    local ok,code,detail = require("core.updater.ota_download").run(job, {
+      out=OUT, input=IN, now=love.timer.getTime, sleep=love.timer.sleep
+    })
+    if ok then OUT:push({t="done",path=job.dest}); return end
+    if code=="cancelled" then OUT:push({t="cancelled"}); return end
+    fail(code,detail)
+  end
   sh("rm -rf " .. shq(W) .. " && mkdir -p " .. shq(W))
   local part = job.dest .. ".part"
   os.remove(part)
