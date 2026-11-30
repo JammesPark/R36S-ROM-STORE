@@ -6,8 +6,12 @@ local D=require("core.manual_display")
 local P=require("core.prefs")
 local S={fixed_text=true,no_shot=true}
 local VIS=7
+local ROW=42
 function S:enter(params)
   self.items=D.list(love.window);table.insert(self.items,1,{label=L("Automático (Recomendado)"),auto=true});self.sel=1;self.top=0
+  local saved=P.get("display_mode") or "auto"
+  for i,m in ipairs(self.items) do if m.label==saved then self.sel=i end end
+  self.top=math.max(0,self.sel-VIS)
   if params and params.boot then
     -- Persist automatic before touching SDL. A crash or power loss cannot repeat a bad mode.
     P.set("display_mode","auto")
@@ -44,6 +48,8 @@ function S:action(act)
   if #self.items==0 then return end
   if act=="up" then self.sel=math.max(1,self.sel-1)
   elseif act=="down" then self.sel=math.min(#self.items,self.sel+1)
+  elseif act=="l1" then self.sel=math.max(1,self.sel-VIS)
+  elseif act=="r1" then self.sel=math.min(#self.items,self.sel+VIS)
   elseif act=="a" then
     local m=self.items[self.sel]
     if m.auto then
@@ -63,22 +69,34 @@ function S:draw()
   G.header(L("Resolução da tela"),L("Aparência"))
   local w,h=love.window.getMode()
   G.text_fit(T.f.small,L("Modo atual: ")..w.."x"..h,16,53,T.W-32,T.c.text)
-  G.text_fit(T.f.small,L("Modos do SDL. Confirme em 15 s; configuração salva com proteção."),16,75,T.W-32,T.c.dim)
+  G.text_fit(T.f.small,L("Resoluções comuns e detectadas. A testa; confirme em 15 s."),16,75,T.W-32,T.c.dim)
   for i=self.top+1,math.min(#self.items,self.top+VIS) do
-    local m=self.items[i];local y=100+(i-self.top-1)*45
+    local m=self.items[i];local y=100+(i-self.top-1)*ROW
     local on=i==self.sel
     G.rect(14,y,T.W-28,39,on and T.c.bg3 or T.c.bg1,6)
     if on then G.frame(14,y,T.W-28,39,T.c.accent,6,2) end
-    G.text(T.f.bodyb,m.label,26,y+10,T.c.text)
-    if (m.auto and (P.get("display_mode") or "auto")=="auto") or (not m.auto and P.get("display_mode")==m.label) then G.tag(L("EM USO"),T.W-120,y+10,T.c.green,T.c.bg0) end
+    G.text_fit(T.f.bodyb,m.label,26,y+10,T.W-245,T.c.text)
+    local saved=P.get("display_mode") or "auto"
+    if (m.auto and saved=="auto") or (not m.auto and saved==m.label) then
+      G.tag(L("ESCOLHIDA"),T.W-155,y+10,T.c.green,T.c.bg0)
+    elseif m.physical then
+      G.tag(L("DO CONSOLE"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)
+    elseif m.reported then
+      G.tag(L("DETECTADA"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)
+    end
   end
-  if #self.items==0 then G.text_fit(T.f.body,L("Nenhum modo de vídeo localizado."),16,120,T.W-32,T.c.dim) end
+  if #self.items>VIS then
+    local bh=VIS*ROW-3;local th=math.max(16,bh*VIS/#self.items)
+    local ty=100+(bh-th)*self.top/(#self.items-VIS)
+    G.rect(T.W-10,100,3,bh,T.c.bg1,1);G.rect(T.W-10,ty,3,th,T.c.accent,1)
+  end
+  G.text_fit(T.f.small,L("Nem toda resolução da lista é suportada pelo console."),16,401,T.W-32,T.c.dim)
   if self.old then
     G.panel(70,150,T.W-140,170,{bg=T.c.bg1})
     G.text(T.f.h3,L("Manter esta resolução?"),90,172,T.c.text,"center",T.W-180)
     G.text(T.f.body,tostring(math.max(0,math.ceil(self.deadline-love.timer.getTime()))).." s",90,215,T.c.yellow,"center",T.W-180)
     G.text_fit(T.f.small,L("A confirma; B ou fim do prazo restaura."),90,264,T.W-180,T.c.text)
   end
-  G.hints({{"dpad",L("Escolher")},{"a",L("Confirmar")},{"b",L("Voltar")}})
+  G.hints({{"dpad",L("Escolher")},{"a",self.old and L("Manter") or L("Testar")},{"b",L("Voltar")}})
 end
 return S

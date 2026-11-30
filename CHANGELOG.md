@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## [0.7.5-beta] - 2026-11-30
+
+- Lista manual de resoluções comuns e detectadas, mesmo quando o SDL informa apenas o modo atual.
+- Acesso à seleção em Aparência e personalização e Informações do console, com rolagem e indicação do modo escolhido.
+- Proteção de confirmação em 15 segundos e recusa de modos incompatíveis, inclusive retorno silencioso do driver ao modo anterior.
+- Testes automatizados aprovados; validação física de cada modo ainda necessária.
+
 ## [0.7.4-beta] - 2026-11-30
 
 - Correção de downloads presos em 99%: controles de finalização independentes do cartão, identificação do processo e diagnóstico.

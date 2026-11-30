@@ -75,7 +75,7 @@ local appearance = {
     { kind = "action", label = L("Temas do EmulationStation"), icon = "set_appearance",
       desc = L("Abre a Loja de Temas do EmulationStation (Ferramentas de sistema): temas compatíveis com o sistema do console, com prévia, tamanho de tela e compatibilidade."),
       on_a = function() App.push("esthemes", { from = "settings" }) end },
-    { kind="action",label=L("Resolução da tela"),desc=L("Teste um modo de vídeo informado pelo sistema. Sem confirmação em 15 segundos, o modo anterior é restaurado. A escolha confirmada fica salva; a próxima abertura exige confirmação para evitar tela preta."),on_a=function() App.push("resolution") end },
+    { kind="action",label=L("Resolução da tela"),desc=L("Escolha Automático ou teste uma resolução da lista de modos comuns e detectados. Sem confirmação em 15 segundos, o modo anterior é restaurado. A escolha confirmada fica salva; a próxima abertura exige confirmação para evitar tela preta."),on_a=function() App.push("resolution") end },
     { kind = "value", label = L("Tamanho do texto"), icon = "set_text",
       desc = L("Esquerda/direita aumenta ou diminui o texto de todo o aplicativo. Se um texto não couber no espaço da tela, ele diminui sozinho até o tamanho padrão e, se ainda assim não couber, é encurtado com reticências. A escolha fica salva."),
       value = function()
@@ -661,8 +661,8 @@ local console = {
       { kind = "info", label = L("Dispositivo"), desc = L("Modelo informado pelo sistema."), value = function() return r.model end },
       { kind = "info", label = L("Processador"), desc = L("Processador informado pelo sistema (nome identificado pelo Analisador de Console, quando já usado)."),
         value = function() if not scr.cpu then scr.cpu = cpu_text() end return scr.cpu end },
-      { kind = "info", label = L("Resolução da tela"), desc = L("Resolução física detectada automaticamente pelo LÖVE/SDL2; interface ajustada sem distorcer."),
-        value = function() return resolution_text() end },
+      { kind = "action", label = L("Resolução da tela"), desc = L("Resolução física detectada. A abre a lista de resoluções para seleção manual ou automática."),
+        value = function() return resolution_text() end, on_a=function() App.push("resolution") end },
       { kind = "info", label = L("Arquitetura"), desc = L("Arquitetura do processador."), value = function() return r.arch end },
       { kind = "info", label = L("Sistema"), desc = L("Sistema operacional (firmware) instalado."),
         value = function()
