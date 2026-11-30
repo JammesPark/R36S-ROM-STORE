@@ -52,7 +52,7 @@ local App = {
 }
 _G.App = App
 
-local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "netdiag", "update", "themes", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports" }
+local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "netdiag", "update", "themes", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports", "resolution", "romroots" }
 
 ---------------------------------------------------------------------------
 -- Navegacao
@@ -231,6 +231,8 @@ end
 --- ANTES do download. Conflitos reais do arquivo tambem serao confirmados
 --- depois da extracao, sem qualquer excecao por preaprovacao.
 local function install_catalog_rom(p, opts)
+  local compat=require("core.rom_compat").evaluate(p.category_id)
+  if compat.status=="incompatible" then App.show_dialog({title=L("Incompatível"),kind="warn",body=compat.reason});return end
   local Storage = require("core.romstorage")
   local Installed = require("core.rom_installed")
   if Downloads.pending(p.id) then
@@ -274,7 +276,7 @@ local function install_catalog_rom(p, opts)
   end
   buttons[#buttons+1] = {label=L("CANCELAR")}
   App.show_dialog({title=L("Escolher cartão de instalação"),kind="info",list=true,
-    body=L("Instalar ROM de ") .. p.category .. "\n\n" .. brief(sd1) .. "\n\n" .. brief(sd2)
+    body=L("Instalar ROM de ") .. p.category .. "\n" .. compat.reason .. "\n\n" .. brief(sd1) .. "\n\n" .. brief(sd2)
       .. "\n\n" .. L("Arquivos existentes não serão substituídos."),
     buttons=buttons,sel=1})
 end
@@ -711,8 +713,7 @@ local function on_action(act)
     local cur = App.current()
     if cur and cur.on_start and not App.dialog and not (Installer.job and not Installer.job.background)
         and not Runtimes.job and not Uninstall.job then
-      cur:on_start()
-      return
+      if cur:on_start() ~= false then return end
     end
     App.open_downloads(true)
     return
@@ -778,6 +779,8 @@ function love.load(args)
 
   -- O SDL2/KMSDRM escolhe o modo fisico; a STORE detecta o tamanho real,
   -- sem forcar 640x480 no dispositivo. O layout logico permanece 640x480.
+  local w,h,flags=love.window.getMode()
+  App.auto_display={w=w,h=h,flags=flags}
   App.configure_display()
 
   -- etapas reais da inicializacao (a tela de abertura mostra o andamento)
@@ -1029,6 +1032,11 @@ function App.disclaimer_accepted()
   -- Configuracoes > Preferencias > Tela ao abrir
   pcall(function() require("ui.settings_extra").open_start_screen() end)
   App.flush_boot_toasts()
+  if not App.saved_resolution_checked then
+    App.saved_resolution_checked=true
+    local saved=Prefs.get("display_mode")
+    if saved and saved~="auto" then App.push("resolution",{boot=saved}) end
+  end
 end
 
 function App.flush_boot_toasts()
@@ -1128,6 +1136,8 @@ end
 function love.update(dt)
   dt = math.min(dt, 0.1)
   App.t = App.t + dt
+  -- Resolution trial watchdog runs even if another screen overlays the selector.
+  if App.resolution_trial then App.resolution_trial:update() end
   Clock.tick()   -- diferenca para UTC do sistema (fuso/horario de verao), a cada 10 min
   Input.update(dt)
   Fetcher.update()
@@ -1450,7 +1460,9 @@ function love.run()
   return function()
     local start = love.timer.getTime()
     -- modo economico (Configuracoes > Bateria e energia): menos quadros por segundo
-    local frame = 1 / (App.eco and C.ECO_FPS or C.MAX_FPS)
+    -- Eleva somente o limite de render durante transmissão ativa; preserva a preferência eco.
+    local fps_limit = App.eco and math.max(C.ECO_FPS, math.min(C.MAX_FPS, Stream.active_fps())) or C.MAX_FPS
+    local frame = 1 / fps_limit
     love.event.pump()
     for name, a, b, c, d, e, f in love.event.poll() do
       if name == "quit" then

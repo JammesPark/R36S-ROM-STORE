@@ -24,7 +24,10 @@ local S = {
 
 local CTL, OUT, FRAMES = "hub_stream_ctl", "hub_stream_out", "hub_stream_frames"
 S.DEFAULT_PORT = 8090
-S.FPS_CHOICES = { 5, 10, 15 }
+S.FPS_CHOICES = { 5, 10, 15, 20, 25, 30, 0 } -- 0 = AUTO
+S.AUTO_LEVELS = { 5, 10, 15, 20, 25, 30 }
+S.auto_target, S.auto_good, S.auto_bad = 15, 0, 0
+S.real_fps = 0
 
 function S.fps()
   local f = tonumber(Prefs.get("stream_fps") or "")
@@ -32,9 +35,60 @@ function S.fps()
   return 10
 end
 
+function S.target_fps()
+  local f = S.fps()
+  return f == 0 and S.auto_target or f
+end
+
+function S.fps_label()
+  return S.fps() == 0 and "AUTO" or (S.fps() .. " FPS")
+end
+
+function S.active_fps()
+  return S.state == "on" and S.viewers > 0 and S.target_fps() or 0
+end
+
+local function apply_fps()
+  if S.state == "on" then Cap.set_fps("stream", S.viewers > 0 and S.target_fps() or 1) end
+end
+
+local function reset_auto()
+  S.auto_target, S.auto_good, S.auto_bad = 15, 0, 0
+end
+
 function S.set_fps(f)
+  local valid = false
+  for _, c in ipairs(S.FPS_CHOICES) do if c == f then valid = true; break end end
+  if not valid then return false end
   Prefs.set("stream_fps", tostring(f))
-  if S.state == "on" then Cap.set_fps("stream", S.viewers > 0 and f or 1) end
+  reset_auto()
+  apply_fps()
+  return true
+end
+
+-- Histerese: reduz sob atraso persistente, sobe gradualmente se houver folga.
+local function adapt(m)
+  if S.fps() ~= 0 or S.viewers == 0 then return end
+  local congested = (m.overruns or 0) > 0 or (m.queue_bytes or 0) > 384 * 1024
+  if congested or S.real_fps < S.auto_target * 0.78 then
+    S.auto_bad, S.auto_good = S.auto_bad + 1, 0
+  elseif S.real_fps >= S.auto_target * 0.9 then
+    S.auto_good, S.auto_bad = S.auto_good + 1, 0
+  else
+    S.auto_good, S.auto_bad = 0, 0
+  end
+  for i, f in ipairs(S.AUTO_LEVELS) do
+    if f == S.auto_target then
+      local next_f = f
+      if S.auto_bad >= 2 then next_f = S.AUTO_LEVELS[math.max(1, i - 1)]
+      elseif S.auto_good >= 4 then next_f = S.AUTO_LEVELS[math.min(#S.AUTO_LEVELS, i + 1)] end
+      if next_f ~= f then
+        S.auto_target, S.auto_good, S.auto_bad = next_f, 0, 0
+        apply_fps()
+      end
+      break
+    end
+  end
 end
 
 local function random_token(n)
@@ -101,7 +155,7 @@ canvas{max-width:100%;max-height:100%;aspect-ratio:4/3;width:auto;height:100%;ba
 canvas.px{image-rendering:pixelated}
 #note{padding:6px 12px;color:#7f8aa3;font-size:12px;text-align:center}
 </style></head><body><div id="wrap">
-<div id="bar"><b>R36S ROM STORE</b><span id="st">]] .. esc(tx.connecting) .. [[</span>
+<div id="bar"><b>R36S ROM STORE</b><span id="st">]] .. esc(tx.connecting) .. [[</span><span id="perf" aria-live="off"></span>
 <button id="px">]] .. esc(tx.sharp) .. [[</button><button id="fs">]] .. esc(tx.full) .. [[</button></div>
 <div id="view"><canvas id="c" width="]] .. T.W .. [[" height="]] .. T.H .. [["></canvas></div>
 <div id="note">]] .. esc(tx.note) .. [[</div></div>
@@ -110,6 +164,11 @@ canvas.px{image-rendering:pixelated}
 var W=]] .. T.W .. [[,TS=32,TX={connecting:']] .. js(tx.connecting) .. [[',live:']] .. js(tx.live) .. [[',lost:']] .. js(tx.lost) .. [[',ended:']] .. js(tx.ended) .. [[',oldcode:']] .. js(tx.oldcode) .. [[',busy:']] .. js(tx.busy) .. [[',old:']] .. js(tx.oldbrowser) .. [['};
 var cv=document.getElementById('c'),ctx=cv.getContext('2d',{alpha:false}),st=document.getElementById('st');
 var tile=ctx.createImageData(TS,TS),px=tile.data,stop=false;
+var perf=document.getElementById('perf'),frames=0,bytes=0,t0=performance.now(),connected=false;
+setInterval(function(){var now=performance.now(),dt=(now-t0)/1000;
+  perf.textContent=connected?(frames/dt).toFixed(1)+' FPS (Δ) · '+Math.round(bytes*8/1000/dt)+' kbit/s':'';
+  frames=0;bytes=0;t0=now;
+},1000);
 function say(t,live){st.textContent=t;st.className=live?'live':'';}
 document.getElementById('fs').onclick=function(){var e=document.getElementById('view');if(document.fullscreenElement)document.exitFullscreen();else if(e.requestFullscreen)e.requestFullscreen();};
 document.getElementById('px').onclick=function(){cv.classList.toggle('px');};
@@ -123,18 +182,18 @@ function run(){
     if(r.status===404){stop=true;say(TX.oldcode);return;}
     if(r.status===503){say(TX.busy);setTimeout(run,5000);return;}
     if(!r.ok||!r.body)throw 0;
-    say(TX.live,true);
-    var rd=r.body.getReader(),buf=new Uint8Array(0),chain=Promise.resolve();
+    say(TX.live,true);connected=true;frames=0;bytes=0;t0=performance.now();
+    var rd=r.body.getReader(),buf=new Uint8Array(0);
     function pump(){return rd.read().then(function(x){
       if(x.done)throw 0;
-      var v=x.value,nb=new Uint8Array(buf.length+v.length);nb.set(buf);nb.set(v,buf.length);buf=nb;
+      var v=x.value;bytes+=v.length;var chain=Promise.resolve(),nb=new Uint8Array(buf.length+v.length);nb.set(buf);nb.set(v,buf.length);buf=nb;
       while(buf.length>=5){var len=((buf[1]<<24)|(buf[2]<<16)|(buf[3]<<8)|buf[4])>>>0;if(buf.length<5+len)break;
         var t=buf[0],pl=buf.slice(5,5+len);buf=buf.slice(5+len);
-        if(t===70){(function(pl){chain=chain.then(function(){return inflate(pl);}).then(apply).catch(function(){});})(pl);}
-        else if(t===69){stop=true;say(TX.ended);rd.cancel();return;}}
-      return pump();});}
+        if(t===70){(function(pl){chain=chain.then(function(){return inflate(pl);}).then(function(d){apply(d);frames++;});})(pl);}
+        else if(t===69){stop=true;connected=false;say(TX.ended);rd.cancel();return chain;}}
+      return chain.then(pump);});}
     return pump();
-  }).catch(function(){if(!stop){say(TX.lost);setTimeout(run,2500);}});
+  }).catch(function(){connected=false;if(!stop){say(TX.lost);setTimeout(run,2500);}});
 }
 run();
 })();
@@ -165,7 +224,8 @@ function S.start()
   S.ctl, S.out, S.frames = ctl, out, fr
   S.token = random_token(8)
   S.port = port
-  S.viewers, S.kbps, S.last_error = 0, 0, nil
+  S.viewers, S.kbps, S.real_fps, S.last_error = 0, 0, 0, nil
+  reset_auto()
   local lang = require("lib.i18n").lang
   S.thread = love.thread.newThread("threads/stream_thread.lua")
   S.thread:start({ ctl = CTL, out = OUT, frames = FRAMES, port = port, token = S.token, w = T.W, h = T.H,
@@ -224,13 +284,16 @@ function S.update()
     elseif m.t == "viewers" then
       local before = S.viewers
       S.viewers = m.n
-      Cap.set_fps("stream", m.n > 0 and S.fps() or 1)
+      if m.n == 0 or before == 0 then reset_auto(); S.real_fps = 0 end
+      apply_fps()
       if m.n > before then notify(L("Computador conectado à transmissão."), "info") end
     elseif m.t == "stats" then
       S.kbps, S.viewers = m.kbps, m.viewers
+      S.real_fps = m.viewers > 0 and (m.fps or 0) or 0
+      adapt(m)
     elseif m.t == "stopped" then
       S.state = "off"
-      S.viewers, S.kbps = 0, 0
+      S.viewers, S.kbps, S.real_fps = 0, 0, 0
       Cap.release("stream")
       notify(L("Transmissão encerrada."), "info")
     end

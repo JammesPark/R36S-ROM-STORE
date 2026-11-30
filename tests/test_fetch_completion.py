@@ -25,6 +25,7 @@ exit 0
             if (d/"pid").exists(): break
             time.sleep(.02)
         assert (d/"pid").exists()
+        assert int((d/"pid.owner").read_text())==proc.pid
         proc.terminate()
         assert proc.wait(timeout=5)==143
         assert (d/"rc").read_text().strip()=="143"

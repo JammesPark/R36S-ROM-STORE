@@ -81,9 +81,10 @@ function B.detect_dir(force)
     end
     if #vals > 1 and vals[1].dir ~= vals[2].dir then info.differs = vals[1].dir .. " / " .. vals[2].dir end
     if not info.dir then
-      local dual = C.PORTS_DIR:sub(1, 7) == "/roms2/"
-      if dual and U.is_dir("/roms2/bios") then info.dir, info.source = "/roms2/bios", L("padrão do dArkOS (2 cartões)")
-      elseif U.is_dir("/roms/bios") then info.dir, info.source = "/roms/bios", L("padrão do dArkOS")
+      local roots=require("core.portstorage").roots()
+      for _,card in ipairs({"sd2","sd1"}) do
+        local root=roots[card]
+        if root and U.is_dir(root.."/bios") and not U.exec_ok("test -L "..U.shq(root.."/bios")) then info.dir,info.source=root.."/bios",L("Cartão de ROMs");break end
       end
     end
   end

@@ -67,12 +67,18 @@ function I.start(p, opts)
     return false, ERRORS.no_url
   end
   local dest_dir = opts.dest_dir or C.PORTS_DIR
+  local rom_root,rom_tmp
   if opts.mode == "rom" then
+    local allowed,reason=require("core.rom_compat").allowed(opts.rom_system)
+    if not allowed then return false,reason end
     if opts.rom_system ~= p.category_id or p.section ~= "games" then
       return false, ERRORS.invalid_system
     end
     local valid, details = RomStorage.validate(dest_dir, opts.rom_system)
     if not valid then return false, details end
+    rom_root=details.root
+    rom_tmp=RomStorage.tmp_dir(dest_dir,opts.rom_system)
+    if not rom_tmp then return false,ERRORS.invalid_system end
     if not RomStorage.filename(p) then return false, ERRORS.unsupported_rom end
   elseif (opts.mode or "port") ~= "extract" then
     local valid, details = PortStorage.validate(dest_dir)
@@ -115,11 +121,11 @@ function I.start(p, opts)
     expected_size = p.size_exact and p.size or 0,
     sha256 = p.sha256, md5 = p.md5,
     ports_dir = dest_dir, tmp_dir = (opts.mode == "extract") and C.TMP_DIR
-      or (opts.mode == "rom" and RomStorage.tmp_dir(dest_dir, opts.rom_system))
+      or rom_tmp
       or PortStorage.tmp_dir(dest_dir),
     local_file = opts.local_file, delete_source = opts.delete_source and true or false,
     mode = opts.mode or "port",
-    rom_system = opts.rom_system,
+    rom_system = opts.rom_system, rom_root=rom_root,
     rom_filename = opts.mode == "rom" and RomStorage.filename(p) or nil,
     fetch_sh = C.FETCH_SH,
     margin = C.SPACE_MARGIN,

@@ -10,13 +10,15 @@ local Icons = require("ui.icons")
 local Tools = require("core.tools")
 
 local S = {}
+local Profiles=require("core.rom_profiles")
 local COLS, TW, TH, GAP, X0 = 3, 196, 50, 8, 15
 local HEADER_H = 26
 local VIEW_Y, VIEW_H = 48, 392   -- area rolavel (entre o cabecalho e o rodape)
 
 local COLOR = { games = T.c.accent, tools = T.c.green }
 
-function S:enter()
+function S:enter(params)
+  self.profile=params and params.profile or "all"
   self.sel, self.scroll = 1, 0
   self:on_catalog()
 end
@@ -31,7 +33,7 @@ function S:on_catalog()
     y = y + HEADER_H
     local i = 0
     for _, c in ipairs(Catalog.systems()) do
-      if c.section == sec.id then
+      if c.section == sec.id and Profiles.visible(c.id,self.profile) then
         local col = i % COLS
         local row = math.floor(i / COLS)
         tiles[#tiles + 1] = { cat = c, section = sec.id, col = col, y = y + row * (TH + GAP) }
@@ -69,7 +71,7 @@ end
 function S:draw()
   local total = 0
   for _, c in ipairs(Catalog.categories) do if c.section == "games" and c.count > 0 then total = total + 1 end end
-  G.header(L("Sistemas de ROMs"), string.format("%d sistemas com ROMs", total))
+  G.header(L("Sistemas de ROMs"), string.format("%d/%d",#self.tiles,total) .. " · " .. Profiles.label(self.profile))
   G.clip(0, VIEW_Y, T.W, VIEW_H)
   local oy = VIEW_Y - self.scroll
   for _, h in ipairs(self.heads) do
@@ -100,7 +102,7 @@ function S:draw()
       G.text_fit(nf, t.cat.name, cx + 52, cy + (nf == T.f.bodyb and 8 or 10), cw - 60, (empty and not on) and pal.faint or pal.text)
       local label = empty and L("VAZIA") or string.format(t.cat.count == 1 and "%d ROM" or "%d ROMs", t.cat.count)
       if tools > 0 then label = (t.cat.count > 0 and (label .. " + ") or "") .. tools .. L(" FERRAM.") end
-      G.text(T.f.pix8, label, cx + 52, cy + 31, empty and pal.faint or cc)
+      G.text_fit(T.f.pix8,label,cx+52,cy+31,cw-60,empty and pal.faint or cc)
     end
   end
   G.unclip()
@@ -135,7 +137,7 @@ function S:action(act)
   elseif act == "down" then self:vertical(1)
   elseif act == "a" then
     local t = self.tiles[self.sel]
-    App.push("store", { section = "games", filter = "cat:" .. t.cat.id })
+    App.push("store", { section = "games", filter = "cat:" .. t.cat.id,profile=self.profile })
   elseif act == "b" then App.pop()
   end
   self:follow()

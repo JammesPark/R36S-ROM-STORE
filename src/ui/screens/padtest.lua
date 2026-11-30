@@ -4,7 +4,7 @@
 --  analogicos (posicao, alcance maximo e valores), os dados brutos do SDL
 --  (eixos e botoes numerados) e quantos botoes ja foram testados.
 --  Todos os botoes sao testaveis, entao a saida e por combinacao segurada:
---    SELECT + START (1 s): voltar
+--    B (3 s): voltar; SELECT + START (1 s): alternativa
 --    L1 + R1 (1 s): Teste completo (R36S Analog Tester, com relatorio)
 --  So le o controle; nao muda nada no sistema.
 -- =============================================================================
@@ -44,7 +44,7 @@ function S:enter(p)
   self.tested = {}
   self.maxr = { 0, 0 }
   self.trail = { {}, {} }
-  self.hold = { exit = 0, full = 0 }
+  self.hold = { exit = 0, full = 0, back = 0 }
   self.down = {}
   self.flash = {}
 end
@@ -91,6 +91,7 @@ end
 
 function S:update(dt)
   local down, sticks, raw = self:read()
+  local real_b=down.b -- flash de um toque não conta como botão segurado
   for id, t in pairs(self.flash) do
     if t > 0 then down[id] = true; self.flash[id] = t - dt else self.flash[id] = nil end
   end
@@ -107,9 +108,10 @@ function S:update(dt)
     end
   end
   -- combinacoes seguradas
+  self.hold.back=real_b and (self.hold.back+dt) or 0
   if down.back and down.start then self.hold.exit = self.hold.exit + dt else self.hold.exit = 0 end
   if down.leftshoulder and down.rightshoulder then self.hold.full = self.hold.full + dt else self.hold.full = 0 end
-  if self.hold.exit >= HOLD then
+  if self.hold.back >= 3 or self.hold.exit >= HOLD then
     self.hold.exit = -99
     Input.reset()
     App.pop()
@@ -309,13 +311,14 @@ function S:draw()
   for _, b in ipairs(BUTTONS) do if not self.tested[b.id] then miss[#miss + 1] = b.label end end
   G.text_fit(T.f.small, #miss == 0 and L("Todos os botões responderam.") or (L("Falta: ") .. table.concat(miss, " ")), x + 14, y + 50, 290, T.c.dim)
   -- combinacoes
-  local function hold_bar(label, t, yy)
+  local function hold_bar(label, t, yy, duration)
     G.text_fit(T.f.small, label, x + 320, yy, 210, T.c.text)
     G.rect(x + 536, yy + 5, 66, 6, T.c.bg3, 3)
-    if t > 0 then G.rect(x + 536, yy + 5, 66 * math.min(1, t / HOLD), 6, T.c.yellow, 3) end
+    if t > 0 then G.rect(x + 536, yy + 5, 66 * math.min(1, t / (duration or HOLD)), 6, T.c.yellow, 3) end
   end
-  hold_bar(L("Segure SELECT + START: voltar"), self.hold.exit, y + 14)
-  hold_bar(L("Segure L1 + R1: teste completo"), self.hold.full, y + 40)
+  hold_bar(L("Segure B por 3 s: voltar"), self.hold.back, y + 7, 3)
+  hold_bar(L("SELECT + START: voltar"), self.hold.exit, y + 29)
+  hold_bar(L("L1 + R1: teste completo"), self.hold.full, y + 51)
 end
 
 return S

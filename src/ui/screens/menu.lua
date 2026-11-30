@@ -561,7 +561,10 @@ end
 
 --- abre uma area do menu (usado tambem pelo dashboard NEON GRID)
 function S.open(id)
-  if id == "roms" or id == "store" then App.push("store", { section="games", filter="all" })
+  if id == "roms" or id == "store" then
+    require("core.rom_profiles").choose(function(profile)
+      App.push("store", {section="games",filter="all",profile=profile})
+    end)
   elseif id == "bios" then App.push("bios")
   elseif id == "tools" or id == "categories" then App.push("utilities")
   elseif id == "search" then App.push("search")

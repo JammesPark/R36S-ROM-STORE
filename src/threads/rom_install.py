@@ -127,6 +127,8 @@ def zip_extract(src, content, root, margin, cancel):
                         with z.open(info) as reader:
                             write_file(reader, dst, info.file_size, cancel)
                 emit("PROGRESS", "extract", idx, len(infos))
+    except NotImplementedError as exc:
+        raise RomError("zip_method", str(exc)) from exc
     except (zipfile.BadZipFile, EOFError, RuntimeError) as exc:
         raise RomError("bad_zip", str(exc)) from exc
 
@@ -220,10 +222,14 @@ def seven_extract(src, content, root, margin, cancel, binary):
             raise RomError("unsafe_zip", "Link ou item especial após extração")
     emit("PROGRESS", "extract", 1, 1)
 
-def validate_root(dest, system):
+def validate_root(dest, system, root=None):
     if system not in ALLOWED:
         raise RomError("invalid_system", system)
-    root = Path("/roms2" if str(dest).startswith("/roms2/") else "/roms")
+    root = Path(root) if root else Path("/roms2" if str(dest).startswith("/roms2/") else "/roms")
+    if not root.is_absolute() or root == Path("/") or root.resolve() != root:
+        raise RomError("invalid_system", "Raiz inválida")
+    if not root.is_dir() or root.stat().st_dev == Path("/").stat().st_dev:
+        raise RomError("invalid_system", "Armazenamento não montado separadamente")
     folder = "psp" if system == "psp-minis" else system
     allowed = (str(root) + "/" + folder)
     aliases = {"megadrive": "genesis", "mastersystem": "sms", "mame": "mame2003"}
@@ -265,7 +271,7 @@ def run(a):
         raise RomError("internal", "Nome inválido")
     if a.filename in (".", ".."):
         raise RomError("internal", "Nome inválido")
-    root = validate_root(dest, a.system)
+    root = validate_root(dest, a.system, a.root) if getattr(a, "root", None) else validate_root(dest, a.system)
     if stage.is_symlink() or os.path.commonpath((str(stage.resolve()), str(dest.resolve()))) == str(dest.resolve()):
         raise RomError("unsafe_zip", "Pasta temporária inválida")
     stage.mkdir(parents=True, exist_ok=True)
@@ -292,7 +298,16 @@ def run(a):
         staged = src
     else:
         if fmt == "zip":
-            zip_extract(src, content, root, a.margin, a.cancel)
+            try:
+                zip_extract(src, content, root, a.margin, a.cancel)
+            except RomError as exc:
+                # Only an unsupported compression method triggers fallback.
+                # Traversal, password, corruption and cancellation remain errors.
+                if exc.code != "zip_method":
+                    raise
+                shutil.rmtree(content)
+                content.mkdir()
+                seven_extract(src, content, root, a.margin, a.cancel, a.sevenzip)
         elif fmt == "tar":
             tar_extract(src, content, root, a.margin, a.cancel)
         elif fmt in ("7z", "rar", "zip7"):
@@ -392,6 +407,7 @@ def main():
     parser = argparse.ArgumentParser()
     for field in ("source", "stage", "dest", "system", "filename", "slug", "format", "cancel"):
         parser.add_argument("--" + field, required=True)
+    parser.add_argument("--root", default=None)
     parser.add_argument("--margin", type=int, default=33554432)
     parser.add_argument("--sevenzip", default="")
     a = parser.parse_args()

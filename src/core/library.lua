@@ -16,7 +16,7 @@ local Lib = { systems = {}, by_name = {}, state = "idle", error = nil, scanned =
 
 -- arquivo de sistemas (o caminho pode ser trocado para testes)
 Lib.CFG_PATHS = { os.getenv("R36SBR_ES_SYSTEMS") or "", "/etc/emulationstation/es_systems.cfg",
-  (os.getenv("HOME") or "/home/ark") .. "/.emulationstation/es_systems.cfg" }
+  (os.getenv("HOME") or "/home/ark") .. "/.emulationstation/es_systems.cfg", "/storage/.config/emulationstation/es_systems.cfg", "/storage/.emulationstation/es_systems.cfg", "/userdata/system/configs/emulationstation/es_systems.cfg" }
 local CHOICES = "library_choices.json"   -- emulador/core escolhidos (sistema e jogo)
 local FAVS = "library_favorites.json"
 local RECENT = "library_recent.json"
@@ -310,7 +310,7 @@ function Lib.installed_target(rec)
     if not ok then return nil,nil,err end
   end
   local dest = rec.dest_dir
-  if not (dest:match("^/roms/[%w_%-]+$") or dest:match("^/roms2/[%w_%-]+$")) then
+  if not require("core.romstorage").validate(dest,rec.system) then
     return nil,nil,L("Pasta da ROM inválida.")
   end
   local subdir=dest:match("([^/]+)$")

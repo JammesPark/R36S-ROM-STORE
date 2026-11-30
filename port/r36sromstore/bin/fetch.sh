@@ -91,7 +91,7 @@ cancel() {
   exit 143
 }
 trap cancel TERM INT
-printf '%s\n' "$" > "$PIDFILE.owner"
+printf '%s\n' "$$" > "$PIDFILE.owner" || exit 23
 [ ! -e "$RCFILE.cancel" ] || cancel
 
 run_dl() {
@@ -113,7 +113,10 @@ run_dl() {
     exit 127
   fi
   CPID=$!
-  printf '%s\n' "$CPID" > "$PIDFILE"
+  if ! printf '%s\n' "$CPID" > "$PIDFILE"; then
+    kill -TERM "$CPID" 2>/dev/null; wait "$CPID" 2>/dev/null
+    CPID=""; finish 23; exit 23
+  fi
   if [ -e "$RCFILE.cancel" ]; then cancel; fi
   wait "$CPID"
   result=$?

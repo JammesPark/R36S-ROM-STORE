@@ -75,6 +75,7 @@ local appearance = {
     { kind = "action", label = L("Temas do EmulationStation"), icon = "set_appearance",
       desc = L("Abre a Loja de Temas do EmulationStation (Ferramentas de sistema): temas compatíveis com o sistema do console, com prévia, tamanho de tela e compatibilidade."),
       on_a = function() App.push("esthemes", { from = "settings" }) end },
+    { kind="action",label=L("Resolução da tela"),desc=L("Teste um modo de vídeo informado pelo sistema. Sem confirmação em 15 segundos, o modo anterior é restaurado. A escolha confirmada fica salva; a próxima abertura exige confirmação para evitar tela preta."),on_a=function() App.push("resolution") end },
     { kind = "value", label = L("Tamanho do texto"), icon = "set_text",
       desc = L("Esquerda/direita aumenta ou diminui o texto de todo o aplicativo. Se um texto não couber no espaço da tela, ele diminui sozinho até o tamanho padrão e, se ainda assim não couber, é encurtado com reticências. A escolha fica salva."),
       value = function()
@@ -641,17 +642,21 @@ local console = {
         return require("core.clock").datetime(last.result.time, true)
       end,
       on_a = function() App.push("consoleid") end }
+    local rom_diag = {kind="action",label=L("Compatibilidade de ROMs"),icon="diagnostico_do_sistema",
+      desc=L("Hardware, armazenamento, emuladores e compatibilidade dos sistemas."),
+      on_a=function() App.push("compat",{device=true}) end}
     local datetime = { kind = "action", label = L("Data e hora"), icon = "set_clock",
       desc = L("Data, hora, fuso horário, sincronização pela internet e formatos de exibição."),
       value = function() local K = require("core.clock"); return K.date(nil, true) .. "  " .. K.time() end,
       on_a = function() App.push("datetime") end }
     if not r then
-      return { analyzer, datetime, { kind = "info", label = L("Lendo informações..."), desc = L("Somente leitura: nada é alterado no console."),
+      return { analyzer, rom_diag, datetime, { kind = "info", label = L("Lendo informações..."), desc = L("Somente leitura: nada é alterado no console."),
         value = function() return "" end } }
     end
     local NA = SysInfo.NA
     local rows = {
       analyzer,
+      rom_diag,
       datetime,
       { kind = "info", label = L("Dispositivo"), desc = L("Modelo informado pelo sistema."), value = function() return r.model end },
       { kind = "info", label = L("Processador"), desc = L("Processador informado pelo sistema (nome identificado pelo Analisador de Console, quando já usado)."),

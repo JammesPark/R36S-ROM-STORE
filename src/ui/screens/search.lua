@@ -32,6 +32,7 @@ local function norm(s)
 end
 
 function S:enter(params)
+  self.profile=params and params.profile or "all"
   self.installed_only=params and params.installed_only==true
   self.system=params and params.system
   self.section=params and params.section
@@ -51,10 +52,13 @@ function S:search(keep)
   local res = {}
   if q ~= "" then
     local source=self.installed_only and require("core.rom_installed").list(Catalog) or Catalog.ports
+    local Profiles=require("core.rom_profiles")
+    local visible={}
     for _, p in ipairs(source) do
       local n = norm(p.name)
       local pos = n:find(q, 1, true)
-      if pos and (not self.system or p.category_id==self.system) and (not self.section or p.section==self.section) then
+      if pos and not self.installed_only and p.section=="games" and visible[p.category_id]==nil then visible[p.category_id]=Profiles.visible(p.category_id,self.profile) end
+      if pos and (self.installed_only or p.section~="games" or visible[p.category_id]) and (not self.system or p.category_id==self.system) and (not self.section or p.section==self.section) then
         res[#res + 1] = { p = p, rank = (pos == 1 or n:sub(pos - 1, pos - 1) == " ") and 0 or 1 }
       end
     end

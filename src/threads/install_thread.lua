@@ -52,8 +52,8 @@ local WORK = job.tmp_dir .. "/job_" .. job.slug
 local ZIP = WORK .. "/download.zip"
 local PART = ZIP .. ".part"
 local STAGE = WORK .. "/stage"
-local PIDF = WORK .. "/dl.pid"
-local RCF = WORK .. "/dl.rc"
+local CONTROL,PIDF,RCF
+local downloader_active=false
 
 local cancelled = false
 local extract_7z
@@ -67,6 +67,8 @@ local function check_cancel()
 end
 
 local function cleanup()
+  if downloader_active then return end
+  if CONTROL then sh("rm -rf " .. shq(CONTROL) .. " 2>/dev/null");CONTROL=nil end
   sh("rm -rf " .. shq(WORK) .. " 2>/dev/null")
 end
 
@@ -283,11 +285,14 @@ local function run()
   send({ t = "phase", phase = "prepare" })
   -- Pastas de ROM pertencem ao sistema selecionado, nunca a /ports.
   if job.mode == "rom" then
-    local roots = { ["/roms/"] = true, ["/roms2/"] = true }
-    local base, folder = job.ports_dir:match("^(/roms2?/)([%w_%-]+)$")
-    if not (roots[base] and folder and job.rom_system) then
-      return fail("invalid_system", job.ports_dir)
-    end
+    local root=job.rom_root
+    local base,folder=job.ports_dir:match("^(.*)/([%w_%-]+)$")
+    if not root or base~=root or not folder or not job.rom_system then return fail("invalid_system",job.ports_dir) end
+    local function dev(path) return capture("df -Pk "..shq(path).." 2>/dev/null | tail -n 1"):match("^(%S+)") end
+    local device,systemdev=dev(root),dev("/")
+    if not device or not systemdev or device==systemdev or not sh("test -d "..shq(root).." && test ! -L "..shq(root)) or sh("test -L "..shq(job.ports_dir)) then return fail("invalid_system",job.ports_dir) end
+    if sh("test -d "..shq(job.ports_dir)) and dev(job.ports_dir)~=device then return fail("invalid_system",job.ports_dir) end
+    if job.tmp_dir~=root.."/.r36sromsstore_tmp" or sh("test -L "..shq(job.tmp_dir)) or (sh("test -d "..shq(job.tmp_dir)) and dev(job.tmp_dir)~=device) then return fail("invalid_system",job.tmp_dir) end
   end
   if not sh("test -d " .. shq(job.ports_dir)) then
     if job.mode ~= "rom" and job.ports_dir ~= "/roms/ports" and job.ports_dir ~= "/roms2/ports" then
@@ -334,16 +339,28 @@ local function run()
 
   -- 2) download (em segundo plano, com acompanhamento) ---------------------
   send({ t = "phase", phase = "download", total = expected })
-  os.remove(PART); os.remove(RCF); os.remove(PIDF)
-  local wrapper_rc = RCF .. ".wrapper"
-  local owner_file = PIDF .. ".owner"
-  local cancel_file = RCF .. ".cancel"
-  -- Mesmo se fetch.sh sair sem escrever o resultado, o wrapper registra sua saída.
-  local command = "( sh " .. shq(job.fetch_sh) .. " get " .. shq(job.url) .. " " .. shq(PART) .. " "
-    .. shq(PIDF) .. " " .. shq(RCF) .. "; r=$?; printf '%s\\n' \"$r\" > "
-    .. shq(wrapper_rc .. ".tmp") .. " && mv -f " .. shq(wrapper_rc .. ".tmp") .. " " .. shq(wrapper_rc)
-    .. " ) >" .. shq(WORK .. "/fetch.log") .. " 2>&1 &"
-  if not sh(command) then return fail("net_error", "Não foi possível iniciar o downloader") end
+  -- Keep control files on the local OS, independent of the SD filesystem.
+  CONTROL=capture("umask 077; mktemp -d /tmp/r36s-rom-download.XXXXXXXX 2>/dev/null"):match("^%s*(/tmp/r36s%-rom%-download%.[%w]+)%s*$")
+  if not CONTROL then return fail("no_write","/tmp: controle do downloader") end
+  PIDF=CONTROL.."/dl.pid";RCF=CONTROL.."/dl.rc"
+  os.remove(PART)
+  local wrapper_rc=RCF..".wrapper"
+  local owner_file=PIDF..".owner"
+  local cancel_file=RCF..".cancel"
+  local fetch_log=CONTROL.."/fetch.log"
+  local wrapper_script=[[sh "$1" get "$2" "$3" "$4" "$5"
+r=$?
+printf '%s\n' "$r" > "$6.tmp" && mv -f "$6.tmp" "$6"
+exit "$r"]]
+  local command="sh -c "..shq(wrapper_script).." r36s-rom-download "..shq(job.fetch_sh).." "..shq(job.url).." "..shq(PART).." "..shq(PIDF).." "..shq(RCF).." "..shq(wrapper_rc).." >"..shq(fetch_log).." 2>&1 &"
+  if not sh(command) then return fail("net_error","Não foi possível iniciar o downloader") end
+  downloader_active=true
+  local function diagnostics(reason)
+    local function safe(path)
+      return (read_all(path) or "(ausente)"):sub(1,2048):gsub("https?://%S+","[URL]")
+    end
+    log("download diagnóstico",reason,"owner",safe(owner_file),"pid",safe(PIDF),"rc",safe(RCF),"wrapper",safe(wrapper_rc),"fetch",safe(fetch_log))
+  end
 
   local function status()
     for _, path in ipairs({wrapper_rc, RCF}) do
@@ -357,7 +374,7 @@ local function run()
     if not pid or tonumber(pid) <= 1 then return nil end
     -- Não sinalizar PID reciclado ou pertencente a outro aplicativo.
     local argv = read_all("/proc/" .. pid .. "/cmdline")
-    if argv and ("\\0" .. argv):find("\\0" .. PART .. "\\0", 1, true) then return pid end
+    if argv and ("\0" .. argv .. "\0"):find("\0" .. PART .. "\0", 1, true) then return pid end
   end
   local function stop_download()
     local f = io.open(cancel_file, "wb")
@@ -388,7 +405,7 @@ local function run()
   while true do
     love.timer.sleep(0.25)
     if check_cancel() then
-      if stop_download() then return cancel_done() end
+      if stop_download() then downloader_active=false;return cancel_done() end
       log("download: cancelamento sem confirmação; temporário preservado")
       send({t="error",code="net_error",detail="Downloader não encerrou; reinicie a loja."})
       return
@@ -408,16 +425,19 @@ local function run()
     elseif now-last_change >= 300 then reason = "Sem transferência de dados por 5 minutos." end
     if reason then
       log("download: limite de espera", reason, "bytes", done, "esperado", tostring(expected))
-      if stop_download() then return fail("net_error", reason) end
+      diagnostics(reason)
+      if stop_download() then downloader_active=false;return fail("net_error", reason) end
       send({t="error",code="net_error",detail=reason .. " Downloader não encerrou."})
       return
     end
   end
 
+  downloader_active=false
   got = fsize(PART) or 0
   send({ t = "progress", phase = "download", done = got, total = expected })
   if rc ~= 0 then
-    local flog = read_all(WORK .. "/fetch.log") or ""
+    diagnostics("retorno do downloader "..tostring(rc))
+    local flog = (read_all(fetch_log) or ""):sub(1,2048):gsub("https?://%S+","[URL]")
     log("fetch rc=", rc, flog)
     if rc == 22 then return fail("http_error", flog:match("error:%s*([^\n]+)") or "") end
     if rc == 127 then return fail("no_curl") end
@@ -500,11 +520,11 @@ local function run()
     f:write(helper); f:close()
     local cancel_flag = WORK .. "/rom_cancel"
     local seven = ""
-    if fmt == "7z" or fmt == "rar" then seven = find_7z() or "" end
+    if fmt == "7z" or fmt == "rar" or fmt == "zip" then seven = find_7z() or "" end
     local cmd = "python3 -u " .. shq(helper_path)
       .. " --source " .. shq(ZIP) .. " --stage " .. shq(STAGE)
       .. " --dest " .. shq(job.ports_dir)
-      .. " --system " .. shq(job.rom_system)
+      .. " --system " .. shq(job.rom_system) .. " --root " .. shq(job.rom_root)
       .. " --filename " .. shq(job.rom_filename)
       .. " --slug " .. shq((job.slug or ""):sub(1,110))
       .. " --format " .. shq(fmt) .. " --margin " .. tostring(job.margin or 0)

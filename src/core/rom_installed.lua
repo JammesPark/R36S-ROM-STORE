@@ -18,18 +18,23 @@ local function records(fresh)
   presence={}
   return record_cache
 end
-function M.invalidate() record_cache=nil; presence={} end
+function M.invalidate()
+  record_cache=nil;presence={}
+  local storage=package.loaded["core.romstorage"]
+  if storage and storage.invalidate then storage.invalidate() end
+end
 
 local function safe_entry(name)
   return type(name)=="string" and name~="" and name~="." and name~=".."
     and not name:find("/") and not name:find("\\") and not name:find("%c")
 end
 
-local function is_present(rec)
+local function is_present(rec,display_only)
   if type(rec.dest_dir)~="string" or type(rec.system)~="string"
       or type(rec.entries)~="table" or #rec.entries==0 then return false end
   local Storage=require("core.romstorage")
-  local ok=Storage.validate(rec.dest_dir,rec.system)
+  local validate=display_only and Storage.validate_cached or Storage.validate
+  local ok=validate(rec.dest_dir,rec.system)
   if not ok then return false end
   for _,entry in ipairs(rec.entries) do
     if not safe_entry(entry) or not U.exists(rec.dest_dir.."/"..entry) then return false end
@@ -40,11 +45,13 @@ end
 function M.record(p,opts,entries)
   if not p or p.builtin or p.section~="games" or not p.id or not opts
       or opts.mode~="rom" or not entries or #entries==0 then return false end
+  local valid,storage=require("core.romstorage").validate(opts.dest_dir,p.category_id)
+  if not valid then return false end
   local rec={id=p.id,name=p.name,system=p.category_id,category_id=p.category_id,category=p.category,
     cover=p.cover,download_url=p.download_url,description=p.description,short=p.short,
     size=p.size,size_label=p.size_label,date=os.date("%Y-%m-%d %H:%M"),
     dest_dir=opts.dest_dir,entries=entries,
-    card=opts.dest_dir:sub(1,7)=="/roms2/" and "SD2" or "SD1"}
+    card=storage.label}
   if not is_present(rec) then return false end
   -- Inventario apenas dos arquivos colocados pela loja. Pastas de jogos podem
   -- receber saves depois: nunca apagar arquivos nao registrados.
@@ -92,7 +99,7 @@ end
 function M.list(catalog)
   local out={}
   for id,rec in pairs(records()) do
-    if type(rec)=="table" and type(rec.name)=="string" and rec.name~="" and is_present(rec) then
+    if type(rec)=="table" and type(rec.name)=="string" and rec.name~="" and M.get(id) then
       local base=catalog.by_id[id]
       local p={}
       if base then for k,v in pairs(base) do p[k]=v end end
@@ -125,7 +132,7 @@ function M.get(p)
   local now=love.timer.getTime()
   local hit=presence[id]
   if not hit or now-hit.t>=5 then
-    hit={t=now,valid=is_present(rec)}
+    hit={t=now,valid=is_present(rec,true)}
     presence[id]=hit
   end
   return hit.valid and rec or nil

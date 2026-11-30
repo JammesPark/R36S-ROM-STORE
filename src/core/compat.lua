@@ -258,6 +258,11 @@ end
 --- avalia um port; resultado guardado em cache para o ambiente atual
 function M.evaluate(p)
   if not p or p.builtin then return nil end
+  if p.section=="games" then
+    local R=require("core.rom_compat")
+    local result=R.evaluate(p.category_id)
+    return {port=p,env=R.detect(),status=result.status,reason=result.reason,items={},req={}}
+  end
   local e = M.detect()
   local key = tostring(p.id) .. "|" .. tostring(I18N.lang)
   local hit = M.cache[key]

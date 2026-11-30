@@ -308,6 +308,17 @@ end
 
 -- Apenas o canal proprio experimental; nunca a API legada.
 function Catalog.get_remote_url() return C.OWN_CATALOG_URL end
+function Catalog.remote_urls()
+  local primary=Catalog.get_remote_url()
+  if not primary or primary=="" then return {} end
+  local urls={primary}
+  -- Endpoint alternativo do MESMO repositório e branch, sem trocar de fonte.
+  local owner,repo,branch,path=primary:match("^https://raw%.githubusercontent%.com/([%w%-]+)/([%w%-]+)/([%w%-]+)/(.+)$")
+  if owner=="JammesPark" and repo=="R36S-ROM-STORE-UPDATES" and branch=="catalogo-estavel" and path=="catalogo/catalogo_proprio.zlib" then
+    urls[#urls+1]="https://github.com/"..owner.."/"..repo.."/raw/refs/heads/"..branch.."/"..path
+  end
+  return urls
+end
 -- As telas recebem lista ordenada mesmo se o SD tiver a ordem antiga.
 function Catalog.systems() return Presentation.systems(Catalog.categories) end
 function Catalog.totals() return Catalog.rom_total or 0,Catalog.system_total or 0 end
@@ -386,21 +397,30 @@ end
 -- Uma requisicao por vez; nao bloqueia a interface nem descarta o catalogo local.
 function Catalog.refresh_remote(cb)
   if Catalog.remote_state == "loading" then return false end
-  local url = Catalog.get_remote_url()
-  if not url or url == "" then return false end
-  Catalog.remote_url, Catalog.remote_state, Catalog.remote_error = url, "loading", ""
-  local out = C.APP_DIR .. "/catalogo_proprio_download.zlib"
-  local function finished(ok, path, reason)
-    local success, applied, msg, changed = pcall(Catalog.on_remote, ok, path, reason)
-    if not success then
-      os.remove(out)
-      Catalog.remote_state, Catalog.remote_error = "failed", tostring(applied)
-      applied, msg, changed = false, Catalog.remote_error, false
+  local urls=Catalog.remote_urls()
+  if #urls==0 then return false end
+  local out=C.APP_DIR.."/catalogo_proprio_download.zlib"
+  local errors={}
+  local attempt
+  attempt=function(i)
+    local url=urls[i]
+    Catalog.remote_url,Catalog.remote_state,Catalog.remote_error=url,"loading",""
+    local function finished(ok,path,reason)
+      local success,applied,msg,changed=pcall(Catalog.on_remote,ok,path,reason)
+      if not success then
+        os.remove(out)
+        applied,msg,changed=false,tostring(applied),false
+      end
+      if applied then if cb then cb(applied,msg,changed) end;return end
+      errors[#errors+1]=tostring(msg or reason or "falha")
+      if i<#urls then return attempt(i+1) end
+      Catalog.remote_state,Catalog.remote_error="failed",table.concat(errors," | ")
+      if cb then cb(false,Catalog.remote_error,false) end
     end
-    if cb then cb(applied, msg, changed) end
+    local started,err=pcall(require("core.fetcher").get,"own_catalog",url,out,finished,true)
+    if not started then finished(false,out,tostring(err)) end
   end
-  local started, err = pcall(require("core.fetcher").get, "own_catalog", url, out, finished, true)
-  if not started then finished(false, out, tostring(err)) end
+  attempt(1)
   return true
 end
 

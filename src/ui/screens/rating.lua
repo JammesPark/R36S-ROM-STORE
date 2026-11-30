@@ -11,7 +11,7 @@ local S={}
 S.fixed_text=true
 
 function S:enter(params)
- self.port=params.port
+ self.port=params and params.port
  self.source=Catalog.catalog_source()
  self.sel=Ratings.get(self.port,self.source)=="down" and 2 or 1
 end
@@ -31,7 +31,7 @@ end
 
 function S:draw()
  local p=self.port or {}
- G.header(L("Avaliar port"))
+ G.header(L("Avaliar ROM"))
  G.panel(16,65,608,352,{bg=T.c.bg1})
  G.text_fit(T.f.h2,p.name or "",36,85,567,T.c.text)
  G.text(T.f.body,L("Escolha uma avaliação"),36,131,T.c.dim)
@@ -52,7 +52,7 @@ function S:draw()
   if vote==option then G.text(T.f.small,L("SEU VOTO"),x+103,y+88,T.c.dim) end
  end
  G.text(T.f.small,L("Contagem local: apenas os votos deste console."),36,326,T.c.dim)
- G.text(T.f.small,L("Um voto por port. Pode mudar ou remover. Sem placar global."),36,350,T.c.faint)
+ G.text(T.f.small,L("Um voto por ROM. Pode mudar ou remover. Sem placar global."),36,350,T.c.faint)
  G.hints({{"dpad",L("Escolher")},{"a",L("Votar")},{"x",L("Remover voto")},{"b",L("Voltar")}})
 end
 
@@ -61,7 +61,8 @@ function S:action(act)
  elseif act=="right" or act=="down" then self.sel=2
  elseif act=="b" then App.pop()
  elseif act=="a" or act=="x" then
-  local choice=act=="x" and nil or (self.sel==1 and "up" or "down")
+  local choice
+  if act=="a" then choice=self.sel==1 and "up" or "down" end
   local ok,now=Ratings.set(self.port,choice,self.source)
   if not ok then App.toast(L("Falha ao salvar avaliação."),"warn");return end
   App.toast(now and L("Avaliação salva neste console.") or L("Avaliação removida."),"info")

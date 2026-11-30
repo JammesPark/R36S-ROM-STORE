@@ -30,7 +30,8 @@ local MARK = {
 local GROUP = { rt = L("Runtime"), lib = L("Biblioteca"), file = L("Arquivo") }
 
 function S:enter(p)
-  self.port = p.port
+  self.port = p and p.port
+  self.device = p and p.device==true
   self:build()
 end
 
@@ -38,9 +39,11 @@ function S:on_language() self:build() end
 
 function S:build()
   local p = self.port
-  local r = Compat.evaluate(p)
+  local RC=require("core.rom_compat")
+  local rom=self.device or (p and p.section=="games")
+  local r = p and Compat.evaluate(p)
   self.r = r
-  local e = r and r.env or Compat.detect()
+  local e = rom and RC.detect() or (r and r.env or Compat.detect())
   local t = {}
   local function add(text, color, ind) t[#t + 1] = { text = text, color = color or "text", ind = ind or 0 } end
   local function kv(k, v, color) add(I18N.tr(k) .. ": " .. I18N.tr(v or L("desconhecido")), color or (v and "text" or "faint"), 1) end
@@ -70,10 +73,40 @@ function S:build()
   if e.mali then gfx[#gfx + 1] = "libmali" end
   kv(L("Gráficos"), #gfx > 0 and table.concat(gfx, ", ") or nil)
   kv("PortMaster", e.pm or L("não encontrado"), e.pm and "text" or "yellow")
-  kv(L("Runtimes instalados"), #e.runtime_list > 0 and (#e.runtime_list .. ": " .. table.concat(e.runtime_list, ", ")) or L("nenhum"))
+  kv(L("Runtimes instalados"), e.runtime_list and #e.runtime_list > 0 and (#e.runtime_list .. ": " .. table.concat(e.runtime_list, ", ")) or L("nenhum"))
   kv(L("Pasta de ports"), e.ports_dir)
   add("")
 
+  if rom then
+    add(L("ARMAZENAMENTO DE ROMs"),"accent2")
+    local Storage=require("core.portstorage")
+    for _,card in ipairs({"sd1","sd2"}) do
+      local d=Storage.get(card,false,true)
+      kv(card:upper(),d and d.root or L("não encontrado"))
+      if d and d.root then kv(L("Espaço livre"),d.free and U.format_bytes(d.free) or nil) end
+      if d and d.reason then add(d.reason,"yellow",1) end
+    end
+    add("");add(L("EMULADORES E CORES"),"accent2")
+    kv(L("Configuração detectada"),e.rom_config_source)
+    if not e.rom_config_source then add(L("Configuração de emuladores não localizada. A ausência de dados não significa incompatibilidade."),"yellow",1) end
+    local function system(id,name)
+      local result=RC.evaluate(id)
+      add(name..": "..I18N.tr(RC.labels[result.status]),Compat.COLOR[result.status] or "dim",1)
+      local ev=RC.evidence(id)
+      if ev then
+        if ev.executable then kv(L("Executável configurado"),ev.executable) end
+        if ev.core then kv(L("Core configurado"),ev.core) end
+        add(ev.verified and L("Arquivo de emulador ou core localizado") or L("Emulador ou core não confirmado"),ev.verified and "green" or "yellow",1)
+      end
+      add(result.reason,"dim",1)
+    end
+    if p then system(p.category_id,p.category or p.category_id)
+    else
+      local Catalog=require("core.catalog")
+      for _,c in ipairs(Catalog.categories or {}) do if c.section=="games" then system(c.id,c.name or c.id) end end
+    end
+    self.lines=t;self:wrap();return
+  end
   if not r then
     add(L("Ferramenta integrada ao hub: não depende de requisitos externos."), "dim")
     self.lines = t; self:wrap(); return
@@ -182,8 +215,8 @@ function S:draw()
   local p, r = self.port, self.r
   -- painel compacto
   G.panel(x, 50, w, 92, { bg = T.c.bg1 })
-  G.text(T.f.pix8, L("PORT ANALISADO"), x + 14, 60, T.c.faint)
-  G.text_fit(T.f.h3, p.name, x + 14, 72, w - 200, T.c.text)
+  G.text(T.f.pix8, self.device and L("DIAGNÓSTICO DO CONSOLE") or (p and p.section=="games" and L("ROM ANALISADA") or L("PORT ANALISADO")), x + 14, 60, T.c.faint)
+  G.text_fit(T.f.h3, p and p.name or L("Compatibilidade de ROMs"), x + 14, 72, self.device and w-28 or w-200, T.c.text)
   if r then
     local col = T.c[Compat.COLOR[r.status]] or T.c.dim
     local label = Compat.LABEL[r.status]

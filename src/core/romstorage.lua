@@ -26,12 +26,36 @@ local function no_symlink(path)
   return not U.exec_ok("test -L " .. U.shq(path))
 end
 
-function R.get(card, system)
+local function pref(card)
+  local ok,P=pcall(require,"core.prefs")
+  if not ok then return nil end
+  local good,v=pcall(P.get,"rom_root_"..card)
+  return good and v or nil
+end
+function R.choices(cached)
+  return Ports.rom_candidates and Ports.rom_candidates(cached) or {}
+end
+function R.select(card,root)
+  if card~="sd1" and card~="sd2" then return false end
+  if root then
+    local found=false
+    for _,d in ipairs(R.choices(false)) do if d.card==card and d.root==root then found=true;break end end
+    if not found then return false end
+    local sd=Ports.get(card,false,true,root)
+    if not sd or not sd.available then return false end
+  end
+  require("core.prefs").set("rom_root_"..card,root)
+  R.invalidate()
+  return true
+end
+function R.get(card, system, cached, root, ignore_pref)
   local folder = FOLDERS[system]
   if not folder then return { available=false, reason=L("Sistema de ROM não suportado"), label=card } end
-  local sd = Ports.get(card)
+  local chosen=root or (not ignore_pref and pref(card) or nil)
+  local sd = Ports.get(card,cached,true,chosen)
   if not sd then return {available=false, reason=L("Cartão inválido"), label=card} end
   local result={card=card, root=sd.root, system=system, label=sd.label, free=sd.free}
+  if not sd.root then result.available=false;result.reason=sd.reason;return result end
   local alias=ALIASES[system]
   if alias and U.is_dir(sd.root.."/"..alias) and not U.is_dir(sd.root.."/"..folder) then folder=alias end
   result.folder=folder
@@ -54,16 +78,41 @@ function R.get(card, system)
   return result
 end
 
-function R.validate(path, system)
-  if not FOLDERS[system] then return false,L("Sistema de ROM inválido") end
-  for _, card in ipairs({"sd1","sd2"}) do
-    local d=R.get(card,system)
-    if d.path==path then
-      if d.available then return true,d end
-      return false,d.label..": "..(d.reason or L("indisponível"))
+local read_cache={}
+local function now() return love and love.timer and love.timer.getTime() or os.time() end
+function R.invalidate() read_cache={};if Ports.invalidate then Ports.invalidate() end end
+
+-- Display-only cache. All write/delete paths must use R.validate (fresh).
+local function find_path(path,system,cached)
+  for _,card in ipairs({"sd1","sd2"}) do
+    local d=R.get(card,system,cached)
+    if d.path==path then return d end
+  end
+  -- Previously installed ROMs remain manageable after changing the preference.
+  local root=path:match("^(.*)/[^/]+$")
+  for _,choice in ipairs(R.choices(cached)) do
+    if choice.root==root then
+      local d=R.get(choice.card,system,true,root,true)
+      if d.path==path then return d end
     end
   end
-  return false,L("Destino de ROM inválido para este sistema")
+end
+function R.validate_cached(path,system)
+  if type(path)~="string" or not FOLDERS[system] then return false end
+  local key=system.."|"..path
+  local t=now();local hit=read_cache[key]
+  if hit and t-hit.t<10 then return hit.ok,hit.details end
+  local d=find_path(path,system,true)
+  local valid=d and d.available==true or false
+  read_cache[key]={t=t,ok=valid,details=d}
+  return valid,d
+end
+
+function R.validate(path, system)
+  if type(path)~="string" or not FOLDERS[system] then return false,L("Sistema de ROM inválido") end
+  local d=find_path(path,system,false)
+  if d and d.available then return true,d end
+  return false,d and (d.label..": "..(d.reason or L("indisponível"))) or L("Destino de ROM inválido para este sistema")
 end
 
 function R.tmp_dir(path, system)

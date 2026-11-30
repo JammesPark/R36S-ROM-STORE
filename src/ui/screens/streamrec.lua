@@ -93,7 +93,7 @@ local function item_label(it)
 end
 
 local function item_value(it)
-  if it.id == "s_fps" then return Stream.fps() .. " FPS" end
+  if it.id == "s_fps" then return Stream.fps_label() end
   if it.id == "r_fps" then return Recorder.fps() .. " FPS" end
 end
 
@@ -139,6 +139,7 @@ function S:draw()
   row(L("Porta"), Stream.state == "on" and tostring(Stream.port) or "—")
   row(L("Computadores"), Stream.state == "on" and (Stream.viewers .. L(" assistindo")) or "—")
   row(L("Dados"), Stream.state == "on" and Stream.viewers > 0 and string.format("%.0f kbit/s", Stream.kbps) or "—")
+  row("FPS", Stream.state == "on" and Stream.viewers > 0 and string.format("%.1f / %d", Stream.real_fps, Stream.target_fps()) or "—")
 
   cy = cy + 2
   local addr = Stream.address(net)
@@ -211,7 +212,9 @@ local function show_info()
     body = L("Endereço: ") .. addr
       .. L("\nIP do console: ") .. tostring(net.ip) .. L("\nPorta: ") .. Stream.port
       .. L("\nComputadores assistindo: ") .. Stream.viewers .. L(" (máx. 3)")
-      .. L("\nQuadros por segundo: ") .. Stream.fps()
+      .. L("\nQuadros por segundo: ") .. Stream.fps_label()
+      .. string.format("\nFPS: %.1f / %d", Stream.real_fps, Stream.target_fps())
+      .. string.format("\n%.0f kbit/s", Stream.kbps)
       .. L("\n\nNo computador, conectado à MESMA rede Wi-Fi, abra o Firefox ou o Chromium e digite o endereço completo.")
       .. L(" A página só mostra a tela do hub: ela não controla o console e não dá acesso aos arquivos.")
       .. L(" Ao entrar num jogo o hub fecha e a transmissão termina.")

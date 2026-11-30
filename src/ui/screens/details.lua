@@ -109,6 +109,14 @@ function S:layout()
     head(L("OBSERVAÇÕES"))
     para(p.notes)
   end
+  local rec=p.section=="games" and RomInstalled.get(p)
+  if rec then
+    head(L("INSTALAÇÃO REGISTRADA"))
+    item(L("Cartão"), tostring(rec.card or "?"))
+    item(L("Pasta"), tostring(rec.dest_dir or "?"))
+    item(L("Data da instalação"), tostring(rec.date or "?"))
+    item(L("Arquivos registrados"), tostring(#(rec.files or {})))
+  end
   self.lines = LN
   -- NEON GRID: descricao e observacoes (as informacoes ficam na grade ao lado)
   local NL = {}
@@ -124,6 +132,13 @@ function S:layout()
     NL[#NL + 1] = { t = "" }
     NL[#NL + 1] = { t = L("OBSERVAÇÕES"), h = true }
     npara(p.notes)
+  end
+  if rec then
+    NL[#NL+1]={t=L("INSTALAÇÃO REGISTRADA"),h=true}
+    npara(L("Cartão")..": "..tostring(rec.card or "?"))
+    npara(L("Pasta")..": "..tostring(rec.dest_dir or "?"))
+    npara(L("Data da instalação")..": "..tostring(rec.date or "?"))
+    npara(L("Arquivos registrados")..": "..tostring(#(rec.files or {})))
   end
   if neon() then
     LN = NL
@@ -153,6 +168,7 @@ function S:primary()
   local p = self.port
   local st = App.status(p)
   if p.is_local then return L("INSTALADO"), false end
+  if p.section=="games" and not require("core.rom_compat").allowed(p.category_id) then return L("INCOMPATÍVEL"),false end
   local pend = Downloads.pending(p.id)
   if pend then return pend.state == "waiting" and L("NA FILA") or L("BAIXANDO"), false end
   if not p.download_url:match("^https?://") then return L("EM BREVE"), false end

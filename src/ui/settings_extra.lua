@@ -194,23 +194,29 @@ end
 function X.sort_ports(list, key)
   local mode = Prefs.get(key or "list_sort") or "catalog"
   if mode == "catalog" then return list end
-  local idx = {}
-  for i, p in ipairs(list) do idx[p] = i end
-  local status = App.status
+  local idx,keys = {},{}
+  local status=App.status
+  local Catalog=mode=="recent" and require("core.catalog") or nil
+  for i,p in ipairs(list) do
+    idx[p]=i
+    if mode=="name" then keys[p]=tostring(p.name or ""):lower()
+    elseif mode=="recent" then keys[p]=Catalog.added_day(p) or -1
+    elseif mode=="size" then keys[p]=tonumber(p.size) or math.huge
+    elseif mode=="installed" and status then keys[p]=status(p)~="none" end
+  end
   table.sort(list, function(a, b)
     if mode == "name" then
-      local na, nb = tostring(a.name or ""):lower(), tostring(b.name or ""):lower()
+      local na, nb = keys[a],keys[b]
       if na ~= nb then return na < nb end
     elseif mode == "recent" then
       -- Campo added (AAAA-MM-DD) do catalogo; sem data vai para o fim.
-      local Catalog = require("core.catalog")
-      local da, db = Catalog.added_day(a) or -1, Catalog.added_day(b) or -1
+      local da, db = keys[a],keys[b]
       if da ~= db then return da > db end
     elseif mode == "size" then
-      local sa, sb = tonumber(a.size) or math.huge, tonumber(b.size) or math.huge
+      local sa, sb = keys[a],keys[b]
       if sa ~= sb then return sa < sb end
     elseif mode == "installed" and status then
-      local ia, ib = status(a) ~= "none", status(b) ~= "none"
+      local ia, ib = keys[a],keys[b]
       if ia ~= ib then return ia end
     end
     return idx[a] < idx[b]
@@ -746,6 +752,7 @@ function X.storage_category()
           return (m and m.ok) and string.format(I18N.tr(L("%s livres de %s")), U.format_bytes(m.avail), U.format_bytes(m.total)) or SysInfo.NA
         end }
     end
+    rows[#rows + 1] = { kind="action",label=L("Pasta de ROMs"),desc=L("Selecione automaticamente ou escolha uma raiz de ROMs detectada em cada cartão. Não move jogos existentes."),on_a=function() App.push("romroots") end }
     rows[#rows + 1] = { kind = "action", label = L("Espaço ocupado pelos ports"),
       desc = L("Mede quanto cada port instalado ocupa no cartão SD. Somente leitura."), on_a = port_space }
     rows[#rows + 1] = { kind = "action", label = L("Cache de capas"),

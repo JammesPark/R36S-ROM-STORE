@@ -2,6 +2,7 @@
 local L = require("lib.i18n").L
 local I18N = require("lib.i18n")
 local Compat = require("core.compat")
+local Profiles=require("core.rom_profiles")
 local T = require("ui.theme")
 local G = require("ui.gfx")
 local U = require("lib.util")
@@ -60,6 +61,7 @@ local BADGE = {
 --   Meus Ports (params.mine = true): abas Jogos | Utilitarios & Ferramentas (so instalados)
 -- As duas areas nunca aparecem na mesma listagem.
 function S:enter(params)
+  self.profile=params.profile or "all"
   self.installed_only=params.installed_only==true
   self.mine = params.mine and true or false
   self.favs = params.favs and true or false
@@ -93,7 +95,7 @@ function S:build_tabs()
     tabs[1] = { id = "all", section = self.section, label = L("Todos") }
     local categories = self.section == "games" and Catalog.systems() or Catalog.categories
     for _, c in ipairs(categories) do
-      if c.section == self.section then
+      if c.section == self.section and (self.section~="games" or Profiles.visible(c.id,self.profile)) then
         tabs[#tabs + 1] = { id = "cat:" .. c.id, section = self.section, label = c.name }
       end
     end
@@ -131,6 +133,16 @@ function S:refresh()
     status = function(p) return Manifest.location_label(p) and "installed" or "none" end
   end
   local ports = Catalog.filter(self.filter, status, self.section)
+  if self.section=="games" and not self.mine and not self.favs and self.filter~="installed" then
+    local visible={}
+    local filtered={}
+    for _,p in ipairs(ports) do
+      local id=p.category_id
+      if visible[id]==nil then visible[id]=Profiles.visible(id,self.profile) end
+      if visible[id] then filtered[#filtered+1]=p end
+    end
+    ports=filtered
+  end
   if self.filter ~= "cat:testes_de_controles" then   -- esta categoria ja vem agrupada pelo tipo de teste
     ports = require("ui.settings_extra").sort_ports(ports, self.favs and "fav_sort" or "list_sort")
   end
@@ -150,7 +162,7 @@ function S:refresh()
       }
     end
   end
-  for _, p in ipairs(ports) do self.items[#self.items + 1] = p end
+  for _,p in ipairs(ports) do self.items[#self.items+1]=p end
   self.sel = 1
   if cur then
     for i, p in ipairs(self.items) do if p.id == cur.id then self.sel = i end end
@@ -455,9 +467,10 @@ function S:draw()
     local current = self.items[self.sel]
     local fav_text = (current and not current.builtin)
       and (Favorites.is(current) and L("Desfavoritar") or L("Favoritar")) or L("Favoritos")
-    G.hints({ { "a", (current and current.builtin) and L("Abrir") or L("Detalhes") },
+    local hints={ { "a", (current and current.builtin) and L("Abrir") or L("Detalhes") },
       { "x", L("Pesquisar") }, { "select", fav_text }, { "b", L("Voltar") },
-      { left_key, "" }, { right_key, footer_label } },nil,nil,true)
+      { left_key, "" }, { right_key, footer_label } }
+    G.hints(hints,nil,nil,true)
   else
     local cur = self.items[self.sel]
     local fav_text = (cur and not cur.builtin)
@@ -518,7 +531,7 @@ function S:action(act)
     App.toast(on and (p.name .. L(" adicionado aos favoritos")) or (p.name .. L(" removido dos favoritos")), "info")
     if self.favs then self:refresh() end
   elseif act == "x" then
-    App.push("search", { from = "store", installed_only=self.installed_only,
+    App.push("search", { from = "store", profile=self.profile, installed_only=self.installed_only,
       system=self.installed_only and self.filter:match("^cat:(.+)$") or nil })
   elseif act == "y" then
     App.refresh_catalog(true)

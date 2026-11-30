@@ -53,7 +53,7 @@ OUT:push({ t = "started", port = cfg.port })
 local codec = Codec.new(W, H)
 local pending = {}   -- conexoes lendo o pedido
 local viewers = {}   -- conexoes recebendo o fluxo
-local sent_bytes, frames_out, frames_in = 0, 0, 0
+local sent_bytes, frames_out, frames_in, overruns = 0, 0, 0, 0
 local last_stats, last_alive = love.timer.getTime(), love.timer.getTime()
 
 local function close(c) pcall(c.sock.close, c.sock) end
@@ -73,6 +73,7 @@ local function enqueue(v, data)
   v.q[#v.q + 1] = data
   v.qbytes = v.qbytes + #data
   if v.qbytes > QUEUE_LIMIT then
+    overruns = overruns + 1
     -- cliente lento: mantem so a mensagem que ja comecou a ser enviada
     local keep = v.off > 0 and v.q[1] or nil
     v.q = { keep }
@@ -102,6 +103,7 @@ local function handle_request(c)
     if #viewers >= MAX_VIEWERS then
       c.sock:send(respond("503 Service Unavailable", "text/plain; charset=utf-8", "busy\n")); close(c); return
     end
+    pcall(c.sock.setoption, c.sock, "tcp-nodelay", true)
     local v = { sock = c.sock, peer = c.peer, q = {}, qbytes = 0, off = 0, need_key = true }
     enqueue(v, respond("200 OK", "application/octet-stream", nil))
     v.need_key = true
@@ -220,9 +222,11 @@ while running do
   end
 
   if now - last_stats >= 1 then
+    local queue_bytes = 0
+    for _, v in ipairs(viewers) do queue_bytes = math.max(queue_bytes, v.qbytes - v.off) end
     OUT:push({ t = "stats", viewers = #viewers, kbps = sent_bytes * 8 / 1000 / (now - last_stats),
-      fps = frames_in / (now - last_stats) })
-    sent_bytes, frames_in, frames_out = 0, 0, 0
+      fps = frames_in / (now - last_stats), overruns = overruns, queue_bytes = queue_bytes })
+    sent_bytes, frames_in, frames_out, overruns = 0, 0, 0, 0
     last_stats = now
   end
 

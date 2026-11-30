@@ -7,8 +7,8 @@
 --  Quem instala pelo PortMaster ja ganha a entrada (via gameinfo.xml); quem so
 --  extrai o ZIP na pasta ports nao. Aqui o hub cuida SO da propria entrada:
 --   * sem entrada: acrescenta uma, antes de </gameList>;
---   * com entrada: so completa as tags de imagem que faltam (nunca troca o que
---     o usuario ou um scraper ja colocou);
+--   * com entrada: completa tags ausentes e corrige somente caminhos legados
+--     gravados pela própria loja; preserva imagens de usuário e scraper;
 --   * nao mexe em nenhum outro jogo; copia de seguranca na 1a alteracao;
 --     grava num arquivo temporario e troca de uma vez.
 --  A imagem aparece depois que o EmulationStation recarrega a lista.
@@ -18,13 +18,30 @@ local C = require("config")
 
 local E = {}
 
-local SCRIPT = "R36S ROM STORE.sh"
+-- The private OTA uses its own launcher and directory. Never edit the official
+-- entry when booting the experimental channel, or the reverse.
+local SCRIPT = C.EXPERIMENTAL_CHANNEL and "R36S ROM STORE Experimental.sh" or "R36S ROM STORE.sh"
+local APP_FOLDER = C.EXPERIMENTAL_CHANNEL and "r36sromstore_experimental" or "r36sromstore"
 local TAGS = {
-  { "image", "./r36sromsstore/cover.png" },
-  { "thumbnail", "./r36sromsstore/cover.png" },
-  { "marquee", "./r36sromsstore/logo.png" },
-  { "fanart", "./r36sromsstore/fanart.png" },
+  { "image", "cover.png" },
+  { "thumbnail", "cover.png" },
+  { "marquee", "logo.png" },
+  { "fanart", "fanart.png" },
 }
+local function image_path(tg) return "./" .. APP_FOLDER .. "/" .. tg[2] end
+
+-- Match only paths formerly written by this app, not arbitrary custom artwork.
+local function migrate_image(block, tg, dir)
+  local tag, file = tg[1], tg[2]
+  return (block:gsub("(<"..tag..">)(.-)(</"..tag..">)", function(open, value, close)
+    local lead, path, tail = value:match("^(%s*)(.-)(%s*)$")
+    local legacy = "r36sromsstore/" .. file
+    if path == "./"..legacy or path == legacy or path == dir.."/"..legacy then
+      return open..lead..image_path(tg)..tail..close
+    end
+    return open..value..close
+  end))
+end
 
 local DESC = "Central de ports e ferramentas para o R36S: instale jogos e utilitários, transfira arquivos por FTP, gerencie o Wi-Fi, personalize temas e verifique o console."
 -- descricao antiga escrita pelo proprio hub (versoes anteriores): e trocada pela nova
@@ -38,10 +55,10 @@ local function entry(nl)
   local t = {
     "\t<game>",
     "\t\t<path>./" .. esc(SCRIPT) .. "</path>",
-    "\t\t<name>R36S ROM STORE</name>",
+    "\t\t<name>" .. (C.EXPERIMENTAL_CHANNEL and "R36S ROM STORE Experimental" or "R36S ROM STORE") .. "</name>",
     "\t\t<desc>" .. esc(DESC) .. "</desc>",
   }
-  for _, tg in ipairs(TAGS) do t[#t + 1] = "\t\t<" .. tg[1] .. ">" .. tg[2] .. "</" .. tg[1] .. ">" end
+  for _, tg in ipairs(TAGS) do t[#t + 1] = "\t\t<" .. tg[1] .. ">" .. image_path(tg) .. "</" .. tg[1] .. ">" end
   t[#t + 1] = "\t\t<developer>Comunidade R36S</developer>"
   t[#t + 1] = "\t\t<genre>Other</genre>"
   t[#t + 1] = "\t</game>"
@@ -50,9 +67,9 @@ end
 
 --- devolve "added" | "updated" | nil (nada a fazer) e uma mensagem de erro se falhar
 function E.ensure()
-  local dir = C.PORTS_DIR
-  -- so faz sentido se as imagens estiverem mesmo no console
-  if not U.file_size(C.APP_DIR .. "/cover.png") then return nil end
+  local dir = C.PORTS_DIR:gsub("/+$", "")
+  -- Only advertise artwork actually located in the current channel folder.
+  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/cover.png") then return nil end
   local path = dir .. "/gamelist.xml"
   local text = U.read_file(path)
   local out, what
@@ -69,7 +86,7 @@ function E.ensure()
       if not a then break end
       local blk = text:sub(a, b)
       local p = blk:match("<path>%s*(.-)%s*</path>")
-      if p and (p == "./" .. SCRIPT or p:sub(-#SCRIPT - 1) == "/" .. SCRIPT or p == SCRIPT) then
+      if p and (p == "./" .. SCRIPT or p == dir .. "/" .. SCRIPT or p == SCRIPT) then
         s, e, block = a, b, blk
         break
       end
@@ -83,10 +100,12 @@ function E.ensure()
       local add = {}
       for _, tg in ipairs(TAGS) do
         if not block:find("<" .. tg[1] .. "[%s>]") and not block:find("<" .. tg[1] .. "/>") then
-          add[#add + 1] = child .. "<" .. tg[1] .. ">" .. tg[2] .. "</" .. tg[1] .. ">" .. nl
+          add[#add + 1] = child .. "<" .. tg[1] .. ">" .. image_path(tg) .. "</" .. tg[1] .. ">" .. nl
         end
       end
       local nblock = block
+      for _,tg in ipairs(TAGS) do nblock=migrate_image(nblock,tg,dir) end
+      local images_changed=nblock~=block
       local od = "<desc>" .. esc(OLD_DESC) .. "</desc>"
       local i = nblock:find(od, 1, true)
       if i then nblock = nblock:sub(1, i - 1) .. "<desc>" .. esc(DESC) .. "</desc>" .. nblock:sub(i + #od) end
@@ -96,7 +115,7 @@ function E.ensure()
       local indent_fix = block:sub(1, close - 1):gsub("[ \t]*$", "")
       local nb = indent_fix .. (indent_fix:sub(-1) == "\n" and "" or nl) .. table.concat(add) .. gind .. "</game>"
       out = text:sub(1, s - 1) .. nb .. text:sub(e + 1)
-      what = #add > 0 and "updated" or "desc"
+      what = (#add > 0 or images_changed) and "updated" or "desc"
     else
       local a = nil
       local p0 = 1
@@ -111,7 +130,7 @@ function E.ensure()
     end
     -- copia de seguranca (so uma vez)
     local bak = path .. ".r36sbr.bak"
-    if not U.file_size(bak) then U.write_file(bak, text) end
+    if not U.file_size(bak) and not U.write_file(bak, text) then return nil, "não foi possível salvar backup de gamelist.xml" end
   end
   local tmp = path .. ".r36sbr.tmp"
   if not U.write_file(tmp, out) then return nil, "sem permissão de escrita em " .. dir end

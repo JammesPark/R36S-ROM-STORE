@@ -1,5 +1,23 @@
 # Histórico de versões
 
+## [0.7.4-beta] - 2026-11-30
+
+- Correção de downloads presos em 99%: controles de finalização independentes do cartão, identificação do processo e diagnóstico.
+- Resolução automática e manual com confirmação de 15 segundos e recuperação segura na abertura.
+- Identificação ampliada de consoles e detalhes das ROMs instaladas nos temas Pulse e Matrix.
+- Fallback 7-Zip para método ZIP não suportado, preservando validações de segurança.
+- Seleção de raízes de ROMs por cartão, detecção ampliada para Arch R, muOS, Knulli e ROCKNIX; armazenamento unificado e pastas personalizadas exigem testes adicionais.
+- Endereço alternativo do catálogo no mesmo repositório, preservando o catálogo local; espelho independente pendente.
+- Segurar B por 3 segundos no teste de controles, mantendo os atalhos anteriores.
+- Correção e migração de caminhos das imagens no gamelist.xml, relatada pela equipe Arch R; preservação de imagens personalizadas e outros ports.
+
+- Seleção de catálogo R36S/Variantes ou Outros consoles, com pesquisa por perfil e atalhos originais.
+- Diagnóstico de compatibilidade de ROMs, informações de hardware e emuladores identificados.
+- Correções de armazenamento no ArchR, detecção de SD2 nativo e permissões de ROMs independentes de ports.
+- Otimização de pesquisa, ordenação e verificações de armazenamento; correção de avaliação de ROMs.
+- Transmissão de tela com opção 30 FPS e modo automático.
+- Testes automatizados de migração e OTA; desempenho e armazenamento unificado do ArchR ainda exigem validação física.
+
 ## [0.7.3-beta] - 2026-11-29
 
 - Correção emergencial de downloads de ROMs presos no último percentual: confirmação explícita da saída do downloader, limites de inatividade e de finalização, cancelamento supervisionado e liberação da fila em caso de encerramento anormal. A instalação só prossegue após sucesso do download; os 100% não são simulados.
