@@ -259,6 +259,55 @@ def game_files(content):
         else:
             return folder
 
+def verify_zip(src, cancel):
+    """Read every member to EOF: ZIP CRC must pass, not just central directory."""
+    try:
+        with zipfile.ZipFile(src) as archive:
+            infos = archive.infolist()
+            if not infos or len(infos) > MAX_ENTRIES:
+                raise RomError("bad_zip", "Número de arquivos inválido")
+            for item in infos:
+                check_cancel(cancel)
+                name_ok(item.filename)
+                kind = stat.S_IFMT((item.external_attr >> 16) & 0xffff)
+                if kind and kind not in (stat.S_IFDIR, stat.S_IFREG):
+                    raise RomError("unsafe_zip", "Link ou arquivo especial no ZIP")
+                if item.flag_bits & 1:
+                    raise RomError("encrypted", "ZIP com senha")
+                if item.is_dir():
+                    continue
+                with archive.open(item) as reader:
+                    while True:
+                        check_cancel(cancel)
+                        if not reader.read(CHUNK):
+                            break
+    except NotImplementedError as exc:
+        raise RomError("zip_method", str(exc)) from exc
+    except (zipfile.BadZipFile, EOFError, RuntimeError) as exc:
+        raise RomError("bad_zip", str(exc)) from exc
+
+def verify_seven(src, binary, cancel):
+    """Require a clean 7-Zip integrity test (warnings are not success)."""
+    if not binary or not os.path.isfile(binary) or not os.access(binary, os.X_OK):
+        raise RomError("no_extractor", "7z/RAR")
+    import time
+    with subprocess.Popen([binary, "t", "-p-", "-mmt1", str(src)],
+                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as proc:
+        try:
+            while proc.poll() is None:
+                check_cancel(cancel)
+                time.sleep(0.2)
+        except RomError:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            raise
+        if proc.returncode != 0:
+            raise RomError("bad_zip", "Teste de integridade 7-Zip falhou")
+
 def run(a):
     src = Path(a.source)
     dest = Path(a.dest)
@@ -284,14 +333,19 @@ def run(a):
     suffix = Path(a.filename).suffix.lower().lstrip(".")
     allowed = ALLOWED[a.system]
     direct = fmt == "rom_direct" or (fmt == "zip" and a.system in DIRECT_ZIP and suffix == "zip")
+    recovered = getattr(a, "recovered", False)
+    if recovered and fmt in ("7z", "rar"):
+        emit("PHASE", "verify", 1)
+        verify_seven(src, a.sevenzip, a.cancel)
     if direct:
         if fmt == "zip":
+            emit("PHASE", "verify", 1)
             try:
-                with zipfile.ZipFile(src) as archive:
-                    if not archive.infolist():
-                        raise RomError("bad_zip", "ZIP vazio")
-            except zipfile.BadZipFile as exc:
-                raise RomError("bad_zip", str(exc)) from exc
+                verify_zip(src, a.cancel)
+            except RomError as exc:
+                if exc.code != "zip_method":
+                    raise
+                verify_seven(src, a.sevenzip, a.cancel)
         if suffix not in allowed:
             raise RomError("unsupported_rom", f"{a.system}: .{suffix}")
         target_name = a.filename
@@ -307,6 +361,8 @@ def run(a):
                     raise
                 shutil.rmtree(content)
                 content.mkdir()
+                if recovered:
+                    verify_seven(src, a.sevenzip, a.cancel)
                 seven_extract(src, content, root, a.margin, a.cancel, a.sevenzip)
         elif fmt == "tar":
             tar_extract(src, content, root, a.margin, a.cancel)
@@ -410,6 +466,7 @@ def main():
     parser.add_argument("--root", default=None)
     parser.add_argument("--margin", type=int, default=33554432)
     parser.add_argument("--sevenzip", default="")
+    parser.add_argument("--recovered", action="store_true")
     a = parser.parse_args()
     try:
         run(a)

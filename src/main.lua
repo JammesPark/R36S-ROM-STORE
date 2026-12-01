@@ -284,7 +284,10 @@ end
 function App.install(p, opts)
   opts = opts or {}
   -- Jogos do catalogo: destino especifico do emulador, sem mudar o fluxo de ferramentas.
-  if p.section == "games" and not opts.local_file and not opts.dest_dir then
+  if p.section == "games" and not opts.local_file then
+    if opts.mode=="rom" and opts.dest_dir and opts.rom_system==p.category_id then
+      return queue_port_download(p,opts)
+    end
     return install_catalog_rom(p, opts)
   end
   -- O gerenciador de arquivos fornece seu proprio caminho de destino.
@@ -803,7 +806,14 @@ function love.load(args)
       local okb, bmsg = pcall(require("core.bios").recover)
       if okb and bmsg then App.bios_boot_notice = bmsg elseif not okb then U.log("BIOS: falha na recuperação:", tostring(bmsg)) end
       -- Verificador de compatibilidade: identifica o console uma vez (sem internet)
-      pcall(function() require("core.compat").detect() end)
+      pcall(function()
+        local env=require("core.compat").detect()
+        U.log("diagnóstico: modelo",env.model or "?", "placa",env.board or "?", "SoC",env.soc or "?", "firmware",env.os_name or "?",env.os_version or "?", "kernel",env.kernel or "?")
+        local D=require("core.manual_display")
+        local modes={}
+        for _,m in ipairs(D.list(love.window)) do if m.reported then modes[#modes+1]=m.label end end
+        U.log("video: modos informados pelo SDL",table.concat(modes,", "), "modelo detectado",D.device and (D.device.name or D.device.model) or "?")
+      end)
       -- versao anterior do hub: remove o servico de LED que ela pode ter criado
       pcall(function() require("core.r36ctl").cleanup_old_led_service() end)
       -- capa/logo do hub na lista de Ports do EmulationStation (so a entrada do hub)

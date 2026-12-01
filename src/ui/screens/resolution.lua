@@ -101,6 +101,8 @@ function S:draw()
       G.tag(L("DO CONSOLE"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)
     elseif m.reported then
       G.tag(L("DETECTADA"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)
+    elseif m.common then
+      G.text_fit(T.f.small,L("Não anunciada"),T.W-155,y+10,130,T.c.dim)
     end
   end
   if #self.items>VIS then

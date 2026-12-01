@@ -100,3 +100,37 @@ with tempfile.TemporaryDirectory() as d:
         print('PASS CPS 7z ROMset converted to intact ZIP')
     finally:
         r.seven_extract=old_extract;r.validate_root=old_validate
+
+# A valid central directory is not enough: corrupt a byte without changing size.
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d);src=root/'download.zip';dest=root/'mame';dest.mkdir()
+    with zipfile.ZipFile(src,'w',compression=zipfile.ZIP_STORED) as z:
+        z.writestr('chip.bin',b'CRC_TEST_DATA')
+    raw=src.read_bytes();src.write_bytes(raw.replace(b'CRC_TEST_DATA',b'CRC_TEST_FAIL',1))
+    old_validate=r.validate_root
+    try:
+        r.validate_root=lambda target,system:root
+        a=argparse.Namespace(source=str(src),dest=str(dest),stage=str(root/'stage'),system='mame',filename='test.zip',slug='test',format='zip',margin=0,cancel=str(root/'cancel'),sevenzip='',recovered=True)
+        try:
+            r.run(a)
+            raise AssertionError('corrupted ZIP was installed')
+        except r.RomError as exc:
+            assert exc.code=='bad_zip',exc.code
+        assert not list(dest.iterdir())
+        print('PASS AeUX: same-size corrupt arcade ZIP rejected before installation')
+    finally:r.validate_root=old_validate
+# Recovered 7z must pass independent integrity testing before extraction.
+with tempfile.TemporaryDirectory() as d:
+    root=pathlib.Path(d);src=root/'download.7z';src.write_bytes(b'FAKE')
+    dest=root/'gba';dest.mkdir()
+    a=argparse.Namespace(source=str(src),dest=str(dest),stage=str(root/'stage'),system='gba',filename='test.7z',slug='test',format='7z',margin=0,cancel=str(root/'cancel'),sevenzip='',recovered=True)
+    old_validate=r.validate_root
+    try:
+        r.validate_root=lambda target,system:root
+        try:
+            r.run(a)
+            raise AssertionError('unverified 7z installed')
+        except r.RomError as exc:assert exc.code=='no_extractor',exc.code
+        assert not list(dest.iterdir())
+        print('PASS AeUX: recovered 7z requires integrity tool')
+    finally:r.validate_root=old_validate

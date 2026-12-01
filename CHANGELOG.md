@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## [0.7.7-beta] - 2026-12-01
+
+- Recuperação segura de downloads de ROMs travados em 99% (incluindo o cenário relatado no AeUX): após 15 segundos sem confirmação, somente arquivos com tamanho exato informado pelo servidor podem ser recuperados.
+- Validação completa de arquivos ZIP, 7z e RAR; ROMs diretas recuperadas exigem SHA-256. Downloads incompletos, corrompidos ou com erro explícito continuam sendo rejeitados.
+- Proteção dos diretórios de instalação de ROMs e diagnóstico adicional de modelo, placa, firmware, kernel e SDL.
+- Testes automatizados do instalador real e da recuperação aprovados na revisão privada; validação física no AeUX e em outros firmwares ainda pendente.
+
 ## [0.7.6-beta] - 2026-11-30
 
 - Reconhecimento do modelo do console pelo Device Tree e tentativa de aplicar a resolução correspondente no primeiro acesso, baseado no R36S PORT HUB 0.5.5 de Lag do Lira (GPL-3.0).

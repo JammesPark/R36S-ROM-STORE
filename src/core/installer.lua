@@ -66,6 +66,11 @@ function I.start(p, opts)
   if not opts.local_file and (not p.download_url or not p.download_url:match("^https?://")) then
     return false, ERRORS.no_url
   end
+  -- Catalog ROMs must never enter the generic Ports installer, including
+  -- old queue entries or callers supplying a destination manually.
+  if not opts.local_file and (p.section=="games" or (RomStorage.FOLDERS and RomStorage.FOLDERS[p.category_id])) and opts.mode~="rom" then
+    return false, I.error_text("invalid_system",opts.dest_dir or C.PORTS_DIR)
+  end
   local dest_dir = opts.dest_dir or C.PORTS_DIR
   local rom_root,rom_tmp
   if opts.mode == "rom" then

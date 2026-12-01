@@ -56,6 +56,8 @@ local CONTROL,PIDF,RCF
 local downloader_active=false
 
 local cancelled = false
+local recovered = false
+local Recovery = require("core.rom_download_recovery")
 local extract_7z
 local function check_cancel()
   local m = IN:pop()
@@ -279,7 +281,7 @@ end
 
 -- ---------------------------------------------------------------------------
 local function run()
-  log("iniciando:", job.name, "->", job.ports_dir)
+  log("iniciando:", job.name, "->", job.ports_dir, "modo", job.mode, "sistema", job.rom_system or "-")
 
   -- 0) preparacao -----------------------------------------------------------
   send({ t = "phase", phase = "prepare" })
@@ -287,7 +289,7 @@ local function run()
   if job.mode == "rom" then
     local root=job.rom_root
     local base,folder=job.ports_dir:match("^(.*)/([%w_%-]+)$")
-    if not root or base~=root or not folder or not job.rom_system then return fail("invalid_system",job.ports_dir) end
+    if not root or base~=root or not folder or folder:lower()=="ports" or not job.rom_system then return fail("invalid_system",job.ports_dir) end
     local function dev(path) return capture("df -Pk "..shq(path).." 2>/dev/null | tail -n 1"):match("^(%S+)") end
     local device,systemdev=dev(root),dev("/")
     if not device or not systemdev or device==systemdev or not sh("test -d "..shq(root).." && test ! -L "..shq(root)) or sh("test -L "..shq(job.ports_dir)) then return fail("invalid_system",job.ports_dir) end
@@ -384,7 +386,7 @@ exit "$r"]]
     local child = live_pid(PIDF)
     if child then sh("kill -TERM " .. child .. " 2>/dev/null") end
     for _ = 1, 40 do
-      if status() ~= nil then return true end
+      if not live_pid(owner_file) and not live_pid(PIDF) then return true end
       love.timer.sleep(0.1)
     end
     -- Não deixar o downloader ativo continuar a escrever depois do erro.
@@ -393,7 +395,7 @@ exit "$r"]]
     owner = live_pid(owner_file)
     if owner then sh("kill -KILL " .. owner .. " 2>/dev/null") end
     for _ = 1, 20 do
-      if status() ~= nil then return true end
+      if not live_pid(owner_file) and not live_pid(PIDF) then return true end
       love.timer.sleep(0.1)
     end
     return not live_pid(owner_file) and not live_pid(PIDF)
@@ -418,15 +420,42 @@ exit "$r"]]
       send({ t = "progress", phase = "download", done = done, total = expected })
       last_push, last_change = done, now
     end
-    if job.server_size and done >= job.server_size then full_since = full_since or now
+    if job.server_size and done == job.server_size then full_since = full_since or now
     else full_since = nil end
     local reason
-    if full_since and now-full_since >= 90 then reason = "Sem confirmação após receber o tamanho esperado."
+    if job.server_size and done > job.server_size then reason = "Download excedeu o tamanho esperado."
+    elseif full_since and now-full_since >= (job.mode=="rom" and 15 or 90) then reason = "Sem confirmação após receber o tamanho esperado."
     elseif now-last_change >= 300 then reason = "Sem transferência de dados por 5 minutos." end
     if reason then
       log("download: limite de espera", reason, "bytes", done, "esperado", tostring(expected))
       diagnostics(reason)
-      if stop_download() then downloader_active=false;return fail("net_error", reason) end
+      -- Read status again before our own stop can generate a cancellation rc.
+      rc=status()
+      local may_recover=job.mode=="rom" and not check_cancel()
+        and Recovery.eligible(rc,done,job.server_size)
+      if rc~=nil then break end
+      if stop_download() then
+        downloader_active=false
+        if check_cancel() then return cancel_done() end
+        if not may_recover then return fail("net_error",reason) end
+        local final_rc=status()
+        -- A late explicit transport failure must not be hidden by recovery.
+        -- TERM/INT/KILL may have been produced by our own stop_download.
+        if final_rc and final_rc~=0 and final_rc~=143 and final_rc~=137 and final_rc~=130 then
+          return fail("net_error","Downloader informou erro "..tostring(final_rc))
+        end
+        -- Transfer has stopped. Copy to a separate file before verification;
+        -- never install from the downloader's original output.
+        local snapshot=WORK.."/recovered.part"
+        local avail=free_bytes(WORK)
+        if avail and avail<done+job.margin then return fail("no_space",string.format("%d|%d",done+job.margin,avail)) end
+        if not sh("test -f "..shq(PART).." && test ! -L "..shq(PART).." && cp -- "..shq(PART).." "..shq(snapshot))
+          or fsize(snapshot)~=job.server_size then return fail("size_mismatch","") end
+        PART=snapshot
+        recovered=true
+        log("download: conclusão ausente; cópia isolada para verificação",done,"bytes")
+        break
+      end
       send({t="error",code="net_error",detail=reason .. " Downloader não encerrou."})
       return
     end
@@ -435,7 +464,7 @@ exit "$r"]]
   downloader_active=false
   got = fsize(PART) or 0
   send({ t = "progress", phase = "download", done = got, total = expected })
-  if rc ~= 0 then
+  if not recovered and rc ~= 0 then
     diagnostics("retorno do downloader "..tostring(rc))
     local flog = (read_all(fetch_log) or ""):sub(1,2048):gsub("https?://%S+","[URL]")
     log("fetch rc=", rc, flog)
@@ -481,6 +510,9 @@ exit "$r"]]
     return fail("not_zip", what)
   end
   log("formato do pacote:", fmt)
+  if recovered and not Recovery.accept_format(fmt,job.sha256) then
+    return fail("net_error","Download sem confirmação: ROM sem SHA-256 ou arquivo verificável.")
+  end
   if job.server_size and got ~= job.server_size then
     -- o servidor informou o tamanho e o arquivo veio diferente: download incompleto
     return fail("size_mismatch", string.format("%d|%d", got, job.server_size))
@@ -493,13 +525,14 @@ exit "$r"]]
   if job.sha256 and job.sha256 ~= "" then
     local sum = capture("sha256sum " .. shq(PART) .. " 2>/dev/null"):match("^(%x+)")
     if not sum then
+      if job.mode=="rom" then return fail("checksum","SHA-256 indisponível") end
       log("sha256sum indisponivel; pulando verificacao")
     elseif lower(sum) ~= lower(job.sha256) then
       return fail("checksum")
     end
   elseif job.md5 and job.md5 ~= "" then
     local sum = capture("md5sum " .. shq(PART) .. " 2>/dev/null"):match("^(%x+)")
-    if sum and lower(sum) ~= lower(job.md5) then return fail("checksum") end
+    if (not sum and job.mode=="rom") or (sum and lower(sum) ~= lower(job.md5)) then return fail("checksum") end
   end
   if job.local_file then
     ZIP = PART      -- usa o arquivo no lugar (so e excluido apos sucesso)
@@ -529,6 +562,7 @@ exit "$r"]]
       .. " --slug " .. shq((job.slug or ""):sub(1,110))
       .. " --format " .. shq(fmt) .. " --margin " .. tostring(job.margin or 0)
       .. " --sevenzip " .. shq(seven) .. " --cancel " .. shq(cancel_flag)
+      .. (recovered and " --recovered" or "")
     local pipe = io.popen(cmd .. " 2>&1; echo __ROM_EXIT:$?")
     if not pipe then return fail("internal", "Não foi possível iniciar instalador de ROM") end
     local code, detail, installed, skipped, exitcode
