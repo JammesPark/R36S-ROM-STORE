@@ -48,5 +48,79 @@ assert(disk[path]:find(legacy,1,true),"experimental must not change official ent
 assert(disk[path]:find("<path>./R36S ROM STORE Experimental.sh</path>",1,true))
 assert(disk[path]:find("<image>./r36sromstore_experimental/cover.png</image>",1,true))
 count=writes;assert(E.ensure()==nil and writes==count)
+E=setup(false)
+local first='<game><path>./R36S ROM STORE.sh</path><image>./r36sromsstore/cover.png</image><thumbnail> </thumbnail><marquee /><fanart/></game>'
+local last='<game><path>R36S ROM STORE.sh</path><image/><thumbnail>./r36sromsstore/cover.png</thumbnail><marquee>./custom/logo.png</marquee><playcount>13</playcount></game>'
+disk[path]="<gameList>\n"..first.."\n"..other.."\n"..last.."\n</gameList>"
+assert(E.ensure()=="updated")
+local count_images=0
+for b in disk[path]:gmatch("<game[%s>].-</game>") do
+  if b:find("R36S ROM STORE.sh",1,true) then
+    assert(b:find("<image>./r36sromstore/cover.png</image>",1,true))
+    assert(b:find("r36sromstore/cover.png</thumbnail>",1,true))
+    count_images=count_images+1
+  end
+end
+assert(count_images==2 and disk[path]:find(other,1,true))
+assert(disk[path]:find("<marquee>./custom/logo.png</marquee>",1,true))
+assert(disk[path]:find("<playcount>13</playcount>",1,true))
+assert(E.ensure()==nil)
+-- Actual 0.7.0 identity, not just the old image directory.
+local old070='<game id="701"><path>./R36S ROMS STORE.sh</path><name>R36S ROMS STORE</name><image>./r36sromsstore/cover.png</image><thumbnail>./r36sromsstore/cover.png</thumbnail><marquee>./r36sromsstore/logo.png</marquee><fanart>./custom/fanart.png</fanart><favorite>true</favorite><playcount>27</playcount></game>'
+E=setup(false)
+disk[path]="<gameList>"..other..old070.."</gameList>"
+assert(E.ensure()=="updated")
+assert(disk[path]:find('<game id="701">',1,true))
+assert(disk[path]:find("<path>./R36S ROM STORE.sh</path>",1,true))
+assert(not disk[path]:find("<path>./R36S ROMS STORE.sh</path>",1,true))
+assert(disk[path]:find("<name>R36S ROM STORE</name>",1,true))
+assert(disk[path]:find("<image>./r36sromstore/cover.png</image>",1,true))
+assert(disk[path]:find("<marquee>./r36sromstore/logo.png</marquee>",1,true))
+assert(disk[path]:find("<favorite>true</favorite><playcount>27</playcount>",1,true))
+assert(disk[path]:find("<fanart>./custom/fanart.png</fanart>",1,true))
+assert(disk[path]:find(other,1,true))
+count=writes;assert(E.ensure()==nil and writes==count)
+-- Installer deliberately preserves old executable: preserve its metadata too.
+E=setup(false)
+disk[dir.."/R36S ROMS STORE.sh"]="#!/bin/bash"
+disk[path]="<gameList>"..old070.."</gameList>"
+assert(E.ensure()=="updated")
+assert(disk[path]:find(old070,1,true))
+assert(disk[path]:find("<path>./R36S ROM STORE.sh</path>",1,true))
+local _,ids=disk[path]:gsub('id="701"',"")
+assert(ids==1,"copied launcher must not duplicate record ID")
+assert(E.ensure()==nil)
+-- Existing current record is authoritative, never overwrite it with old data.
+E=setup(false)
+disk[path]="<gameList>"..old070..'<game><path>./R36S ROM STORE.sh</path><image>./custom/new.png</image><playcount>99</playcount></game></gameList>'
+assert(E.ensure()=="updated")
+assert(disk[path]:find(old070,1,true))
+assert(disk[path]:find("<image>./custom/new.png</image>",1,true))
+assert(disk[path]:find("<playcount>99</playcount>",1,true))
+assert(E.ensure()==nil)
+-- Experimental never migrates an official/legacy record.
+E=setup(true)
+disk[path]="<gameList>"..old070..legacy.."</gameList>"
+assert(E.ensure()=="added")
+assert(disk[path]:find(old070,1,true) and disk[path]:find(legacy,1,true))
+assert(disk[path]:find("<path>./R36S ROM STORE Experimental.sh</path>",1,true))
+assert(E.ensure()==nil)
+-- Alias to same Ports directory is safe, other storage must remain untouched.
+E=setup(false)
+local U=package.loaded["lib.util"]
+U.shq=function(p)return "'"..p.."'" end
+U.capture=function(cmd)
+  if cmd:find("'/roms/ports'",1,true) or cmd:find("'"..dir.."'",1,true) then return dir.."\n" end
+  return "/another/card/ports\n"
+end
+local alias=old070:gsub("%./R36S ROMS STORE.sh","/roms/ports/R36S ROMS STORE.sh"):gsub("%./r36sromsstore/","/roms/ports/r36sromsstore/")
+local foreign=old070:gsub("%./R36S ROMS STORE.sh","/another/card/ports/R36S ROMS STORE.sh")
+disk[path]="<gameList>"..foreign..alias.."</gameList>"
+assert(E.ensure()=="updated")
+assert(disk[path]:find(foreign,1,true))
+assert(disk[path]:find("<path>./R36S ROM STORE.sh</path>",1,true))
+assert(disk[path]:find("<image>./r36sromstore/cover.png</image>",1,true))
+assert(E.ensure()==nil)
+U.shq,U.capture=nil,nil
 os.rename,os.remove=rename,remove
 print("Gamelist: fresh official entry, legacy migration, custom art and other games preserved, experimental isolation, idempotence OK")

@@ -8,21 +8,40 @@ local S={fixed_text=true,no_shot=true}
 local VIS=7
 local ROW=42
 function S:enter(params)
+  pcall(D.identify)
   self.items=D.list(love.window);table.insert(self.items,1,{label=L("Automático (Recomendado)"),auto=true});self.sel=1;self.top=0
   local saved=P.get("display_mode") or "auto"
   for i,m in ipairs(self.items) do if m.label==saved then self.sel=i end end
   self.top=math.max(0,self.sel-VIS)
-  if params and params.boot then
-    -- Persist automatic before touching SDL. A crash or power loss cannot repeat a bad mode.
-    P.set("display_mode","auto")
-    local ok,stored=pcall(love.filesystem.read,"settings.txt")
-    if not ok or type(stored)~="string" or not ("\n"..stored.."\n"):find("\ndisplay_mode=auto\n",1,true) then return end
-    local w,h=params.boot:match("^(%d+)x(%d+)$")
-    if w and h then
-      local old=D.try(love.window,tonumber(w),tonumber(h))
-      App.configure_display()
-      if old then self.old=old;self.pending=params.boot;self.deadline=love.timer.getTime()+15;App.resolution_trial=self end
-    end
+  self.first=params and params.first
+  local requested=params and (params.boot or params.auto_try)
+  if requested then
+    for i,m in ipairs(self.items) do if m.label==requested then self.sel=i;self.top=math.max(0,i-VIS) end end
+    local w,h=D.parse(requested)
+    if w then self:test({label=requested,w=w,h=h},true) end
+  end
+end
+function S:test(m,boot)
+  self.previous_pref=not boot and (P.get("display_mode") or "auto") or "auto"
+  -- Mark any trial on disk before changing graphics. A power cut never
+  -- automatically retries the unconfirmed mode.
+  if not D.persist("display_mode","auto") then
+    App.toast(L("Não foi possível salvar a proteção da resolução."),"warn");return
+  end
+  local old,err,x,y
+  if m.auto then old,err=D.auto(love.window)
+  else old,err,x,y=D.try(love.window,m.w,m.h) end
+  App.configure_display()
+  if old then
+    self.old=old;self.pending=m.auto and "auto" or m.label
+    self.deadline=love.timer.getTime()+15;App.resolution_trial=self
+  else
+    -- Restore the previous confirmed preference only if its graphics mode is
+    -- actually still active; a boot-time failure always keeps Auto.
+    local pw,ph=D.parse(self.previous_pref)
+    local cw,ch=D.current(love.window)
+    if pw and pw==cw and ph==ch then D.persist("display_mode",self.previous_pref) end
+    App.toast(L("Resolução recusada pelo sistema.")..(x and y and (" "..x.."x"..y) or ""),"warn")
   end
 end
 function S:restore()
@@ -30,6 +49,9 @@ function S:restore()
     local old=self.old;self.old=nil;self.deadline=nil;App.resolution_trial=nil
     local ok=D.restore(love.window,old)
     App.configure_display()
+    local pw,ph=D.parse(self.previous_pref)
+    local cw,ch=D.current(love.window)
+    if ok and pw and pw==cw and ph==ch then D.persist("display_mode",self.previous_pref) end
     App.toast(ok and L("Resolução anterior restaurada.") or L("Não foi possível restaurar o modo de vídeo. Reinicie o aplicativo."),ok and "info" or "error")
   end
 end
@@ -40,7 +62,9 @@ function S:update()
 end
 function S:action(act)
   if self.old then
-    if act=="a" then P.set("display_mode",self.pending or "auto");self.old=nil;self.deadline=nil;App.resolution_trial=nil;App.toast(L("Resolução confirmada e salva."),"ok")
+    if act=="a" then
+      if not D.persist("display_mode",self.pending or "auto") then self:restore();App.toast(L("Não foi possível salvar a resolução."),"warn");return end
+      self.old=nil;self.deadline=nil;App.resolution_trial=nil;App.toast(L("Resolução confirmada e salva."),"ok")
     elseif act=="b" then self:restore() end
     return
   end
@@ -52,24 +76,18 @@ function S:action(act)
   elseif act=="r1" then self.sel=math.min(#self.items,self.sel+VIS)
   elseif act=="a" then
     local m=self.items[self.sel]
-    if m.auto then
-      if D.restore(love.window,App.auto_display) then P.set("display_mode","auto");App.configure_display();App.toast(L("Resolução automática ativada."),"ok")
-      else App.toast(L("Não foi possível restaurar o modo automático."),"warn") end
-      return
-    end
-    local old=D.try(love.window,m.w,m.h)
-    App.configure_display()
-    if old then self.old=old;self.pending=m.label;self.deadline=love.timer.getTime()+15;App.resolution_trial=self
-    else App.toast(L("Resolução recusada pelo sistema."),"warn") end
+    self:test(m)
   end
   if self.sel<=self.top then self.top=self.sel-1 end
   if self.sel>self.top+VIS then self.top=self.sel-VIS end
 end
 function S:draw()
   G.header(L("Resolução da tela"),L("Aparência"))
-  local w,h=love.window.getMode()
-  G.text_fit(T.f.small,L("Modo atual: ")..w.."x"..h,16,53,T.W-32,T.c.text)
-  G.text_fit(T.f.small,L("Resoluções comuns e detectadas. A testa; confirme em 15 s."),16,75,T.W-32,T.c.dim)
+  local w,h=D.current(love.window)
+  local V=require("core.display")
+  G.text_fit(T.f.small,L("Modo gráfico: ")..tostring(w).."x"..tostring(h).."  |  "..L("Painel: ")..V.label(),16,53,T.W-32,T.c.text)
+  local dv=D.device
+  G.text_fit(T.f.small,dv and dv.name and (dv.name.." • "..dv.w.."x"..dv.h) or L("Resoluções comuns e detectadas. A testa; confirme em 15 s."),16,75,T.W-32,T.c.dim)
   for i=self.top+1,math.min(#self.items,self.top+VIS) do
     local m=self.items[i];local y=100+(i-self.top-1)*ROW
     local on=i==self.sel
@@ -79,7 +97,7 @@ function S:draw()
     local saved=P.get("display_mode") or "auto"
     if (m.auto and saved=="auto") or (not m.auto and saved==m.label) then
       G.tag(L("ESCOLHIDA"),T.W-155,y+10,T.c.green,T.c.bg0)
-    elseif m.physical then
+    elseif m.device or m.physical then
       G.tag(L("DO CONSOLE"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)
     elseif m.reported then
       G.tag(L("DETECTADA"),T.W-155,y+10,T.c.accent2 or T.c.accent,T.c.bg0)

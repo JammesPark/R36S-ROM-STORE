@@ -20,4 +20,26 @@ refuse=true;assert(not D.try(window,720,720) and w==640 and h==480)
 refuse=false;local old=assert(D.try(window,1024,600));assert(w==1024 and h==600);assert(D.restore(window,old))
 window.setMode=function(x,y)if x==720 then w,h=640,480;return true end;w,h=x,y;return true end
 assert(not D.try(window,720,720) and w==640 and h==480,"reject silent driver fallback")
-print("Manual resolution: supported modes, reject invalid mode, restore previous")
+-- Regression: getMode can remain stale while graphics reports the real output.
+local gw,gh=640,480
+love={graphics={getDimensions=function()return gw,gh end}}
+window.getMode=function()return 640,480,{fullscreen=false,display=1,minwidth=640,minheight=480} end
+window.setMode=function(x,y,f)
+  assert(f.minwidth==nil or x==640,"old mode flags must not leak into exclusive request")
+  if x==1280 then assert(f.fullscreentype=="exclusive" and f.vsync==1);gw,gh=x,y
+  elseif x==0 then assert(f.fullscreentype=="desktop");gw,gh=1280,720
+  else gw,gh=640,480 end
+  return true
+end
+assert(D.try(window,1280,720))
+assert(D.current(window)==1280)
+assert(not D.try(window,1920,1080))
+assert(gw==640 and gh==480 or gw==1280 and gh==720)
+assert(D.auto(window) and gw==1280 and gh==720)
+love.graphics.getDimensions=function()return 0,0 end
+assert(D.current(window)==nil,"invalid graphics size is not a successful mode")
+love.graphics.getDimensions=function()return gw,gh end
+assert(D.identify("Powkiddy X55").w==1280)
+assert(D.identify("Anbernic RG CubeXX").h==720)
+assert(D.identify("R36S").w==640)
+print("Manual resolution: explicit Lira flags, actual graphics dimensions, fixed driver rejection, automatic desktop and model recognition OK")

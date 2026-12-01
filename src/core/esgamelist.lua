@@ -22,6 +22,10 @@ local E = {}
 -- entry when booting the experimental channel, or the reverse.
 local SCRIPT = C.EXPERIMENTAL_CHANNEL and "R36S ROM STORE Experimental.sh" or "R36S ROM STORE.sh"
 local APP_FOLDER = C.EXPERIMENTAL_CHANNEL and "r36sromstore_experimental" or "r36sromstore"
+-- 0.7.0 used this exact launcher and directory. The old executable can
+-- intentionally remain on the SD as a working backup; do not remove it.
+local LEGACY_SCRIPT = "R36S ROMS STORE.sh"
+local LEGACY_FOLDER = "r36sromsstore"
 local TAGS = {
   { "image", "cover.png" },
   { "thumbnail", "cover.png" },
@@ -29,18 +33,50 @@ local TAGS = {
   { "fanart", "fanart.png" },
 }
 local function image_path(tg) return "./" .. APP_FOLDER .. "/" .. tg[2] end
+local function canonical(path)
+  if not U.capture or not U.shq then return nil end
+  local value=(U.capture("readlink -f -- "..U.shq(path).." 2>/dev/null") or ""):match("^%s*(.-)%s*$")
+  return value~="" and value or nil
+end
+-- Resolve aliases by comparing the actual Ports directories, not just
+-- basenames; this also works for an old launcher that was removed.
+local function same_ports_path(path,dir,relative)
+  if path=="./"..relative or path==relative or path==dir.."/"..relative then return true end
+  if path:sub(1,1)~="/" or path:sub(-#relative-1)~="/"..relative then return false end
+  local parent=path:sub(1,#path-#relative-1)
+  local a,b=canonical(parent),canonical(dir)
+  return a~=nil and a==b
+end
+local function launcher_path(block)
+  local p=block:match("<path>%s*(.-)%s*</path>")
+  if p then return (p:gsub("&amp;","&")) end
+end
+local function old_entry(block,dir)
+  if C.EXPERIMENTAL_CHANNEL then return false end
+  local p=launcher_path(block)
+  return p and same_ports_path(p,dir,LEGACY_SCRIPT)
+end
+local function file_present(path)
+  if U.exists then return U.exists(path) end
+  return U.file_size(path)~=nil
+end
 
 -- Match only paths formerly written by this app, not arbitrary custom artwork.
 local function migrate_image(block, tg, dir)
   local tag, file = tg[1], tg[2]
-  return (block:gsub("(<"..tag..">)(.-)(</"..tag..">)", function(open, value, close)
+  -- Do not create a metadata reference to an absent image.
+  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/" .. file) then return block end
+  local target = image_path(tg)
+  local legacy = LEGACY_FOLDER .. "/" .. file
+  block = block:gsub("(<"..tag..">)(.-)(</"..tag..">)", function(open, value, close)
     local lead, path, tail = value:match("^(%s*)(.-)(%s*)$")
-    local legacy = "r36sromsstore/" .. file
-    if path == "./"..legacy or path == legacy or path == dir.."/"..legacy then
-      return open..lead..image_path(tg)..tail..close
+    if path == "" or same_ports_path(path,dir,legacy) then
+      return open..lead..target..tail..close
     end
     return open..value..close
-  end))
+  end)
+  -- Empty XML fields may be serialized as <image/> or <image />.
+  return (block:gsub("<"..tag.."%s*/>", "<"..tag..">"..target.."</"..tag..">"))
 end
 
 local DESC = "Central de ports e ferramentas para o R36S: instale jogos e utilitários, transfira arquivos por FTP, gerencie o Wi-Fi, personalize temas e verifique o console."
@@ -51,6 +87,18 @@ local function esc(s)
   return (s:gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
 end
 
+-- Migrate only the known 0.7.0 fields; keep favorite, playcount,
+-- scraper metadata, attributes and custom artwork from the original record.
+local function migrate_identity(block)
+  block=block:gsub("(<path>)(.-)(</path>)",function(open,value,close)
+    local lead,_,tail=value:match("^(%s*)(.-)(%s*)$")
+    return open..lead.."./"..esc(SCRIPT)..tail..close
+  end,1)
+  block=block:gsub("(<name>%s*)R36S ROMS STORE(%s*</name>)","%1R36S ROM STORE%2",1)
+  block=block:gsub("(<developer>%s*)R36S ROMS STORE(%s*</developer>)","%1R36S ROM STORE%2",1)
+  return block
+end
+
 local function entry(nl)
   local t = {
     "\t<game>",
@@ -58,7 +106,11 @@ local function entry(nl)
     "\t\t<name>" .. (C.EXPERIMENTAL_CHANNEL and "R36S ROM STORE Experimental" or "R36S ROM STORE") .. "</name>",
     "\t\t<desc>" .. esc(DESC) .. "</desc>",
   }
-  for _, tg in ipairs(TAGS) do t[#t + 1] = "\t\t<" .. tg[1] .. ">" .. image_path(tg) .. "</" .. tg[1] .. ">" end
+  for _, tg in ipairs(TAGS) do
+    if U.file_size(C.PORTS_DIR:gsub("/+$","").."/"..APP_FOLDER.."/"..tg[2]) then
+      t[#t + 1] = "\t\t<" .. tg[1] .. ">" .. image_path(tg) .. "</" .. tg[1] .. ">"
+    end
+  end
   t[#t + 1] = "\t\t<developer>Comunidade R36S</developer>"
   t[#t + 1] = "\t\t<genre>Other</genre>"
   t[#t + 1] = "\t</game>"
@@ -69,7 +121,7 @@ end
 function E.ensure()
   local dir = C.PORTS_DIR:gsub("/+$", "")
   -- Only advertise artwork actually located in the current channel folder.
-  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/cover.png") then return nil end
+  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/cover.png") then return nil, "capa ausente em " .. dir .. "/" .. APP_FOLDER .. "/cover.png" end
   local path = dir .. "/gamelist.xml"
   local text = U.read_file(path)
   local out, what
@@ -78,55 +130,86 @@ function E.ensure()
     what = "added"
   else
     local nl = text:find("\r\n", 1, true) and "\r\n" or "\n"
-    -- localiza o bloco <game> cujo <path> e o lancador do hub
-    local s, e, block
-    local pos = 1
-    while true do
-      local a, b = text:find("<game[%s>].-</game>", pos)
-      if not a then break end
-      local blk = text:sub(a, b)
-      local p = blk:match("<path>%s*(.-)%s*</path>")
-      if p and (p == "./" .. SCRIPT or p == dir .. "/" .. SCRIPT or p == SCRIPT) then
-        s, e, block = a, b, blk
-        break
-      end
-      pos = b + 1
+    -- ArchR indexes the last metadata record for a duplicate game path.
+    -- Repair EVERY exact entry for our launcher, preserving other games and
+    -- custom media. Never use a basename match alone for an absolute path.
+    local matched, changed, images_changed = 0, false, false
+    -- Prefer existing current entries. When only a legacy record exists,
+    -- migrate it in place if the old launcher is gone; otherwise copy its
+    -- metadata to a new entry while retaining the runnable legacy backup.
+    local current,legacy_count=false,0
+    local legacy_active=not C.EXPERIMENTAL_CHANNEL and file_present(dir.."/"..LEGACY_SCRIPT)
+    for blk in text:gmatch("<game[%s>].-</game>") do
+      local p=launcher_path(blk)
+      if p and same_ports_path(p,dir,SCRIPT) then current=true
+      elseif old_entry(blk,dir) then legacy_count=legacy_count+1 end
     end
-    if block then
-      -- segue o recuo que o arquivo ja usa
-      local child = block:match("\n([ \t]*)<") or "\t\t"
-      local before = text:sub(1, s - 1)
-      local gind = before:match("\n([ \t]*)$") or "\t"
-      local add = {}
-      for _, tg in ipairs(TAGS) do
-        if not block:find("<" .. tg[1] .. "[%s>]") and not block:find("<" .. tg[1] .. "/>") then
-          add[#add + 1] = child .. "<" .. tg[1] .. ">" .. image_path(tg) .. "</" .. tg[1] .. ">" .. nl
+    local migrated=false
+    local pieces, pos = {}, 1
+    while true do
+      local a,b = text:find("<game[%s>].-</game>",pos)
+      if not a then pieces[#pieces+1]=text:sub(pos);break end
+      pieces[#pieces+1]=text:sub(pos,a-1)
+      local block=text:sub(a,b)
+      local p=launcher_path(block)
+      local same=p and same_ports_path(p,dir,SCRIPT)
+      local migrate=not current and not migrated and old_entry(block,dir)
+      local original=block
+      if migrate then
+        migrated=true
+        block=migrate_identity(block)
+        same=true
+      end
+      if same then
+        matched=matched+1
+        local nblock=block
+        for _,tg in ipairs(TAGS) do nblock=migrate_image(nblock,tg,dir) end
+        local child=block:match("\n([ \t]*)<") or "\t\t"
+        local gind=text:sub(1,a-1):match("\n([ \t]*)$") or "\t"
+        local add={}
+        for _,tg in ipairs(TAGS) do
+          if not nblock:find("<"..tg[1].."[%s>]") and not nblock:find("<"..tg[1].."/>")
+              and U.file_size(dir.."/"..APP_FOLDER.."/"..tg[2]) then
+            add[#add+1]=child.."<"..tg[1]..">"..image_path(tg).."</"..tg[1]..">"..nl
+          end
         end
+        if migrate or nblock~=block or #add>0 then images_changed=true end
+        local od="<desc>"..esc(OLD_DESC).."</desc>"
+        local i=nblock:find(od,1,true)
+        if i then nblock=nblock:sub(1,i-1).."<desc>"..esc(DESC).."</desc>"..nblock:sub(i+#od) end
+        if #add>0 then
+          local close=nblock:find("</game>%s*$")
+          local head=nblock:sub(1,close-1):gsub("[ \t]*$","")
+          nblock=head..(head:sub(-1)=="\n" and "" or nl)..table.concat(add)..gind.."</game>"
+        end
+        if migrate or nblock~=block then changed=true end
+        -- Keep the exact old record if the legacy launcher still exists.
+        if migrate and (legacy_active or legacy_count>1) then
+          -- A copied record is a different game path: do not reuse a
+          -- scraper/launcher database ID from the retained legacy record.
+          nblock=nblock:gsub("^(<game[^>]-)%s+id%s*=%s*\"[^\"]*\"","%1",1)
+          nblock=nblock:gsub("^(<game[^>]-)%s+id%s*=%s*'[^']*'","%1",1)
+          block=original..nl..gind..nblock
+        else block=nblock end
       end
-      local nblock = block
-      for _,tg in ipairs(TAGS) do nblock=migrate_image(nblock,tg,dir) end
-      local images_changed=nblock~=block
-      local od = "<desc>" .. esc(OLD_DESC) .. "</desc>"
-      local i = nblock:find(od, 1, true)
-      if i then nblock = nblock:sub(1, i - 1) .. "<desc>" .. esc(DESC) .. "</desc>" .. nblock:sub(i + #od) end
-      if #add == 0 and nblock == block then return nil end
-      block = nblock
-      local close = block:find("</game>%s*$")
-      local indent_fix = block:sub(1, close - 1):gsub("[ \t]*$", "")
-      local nb = indent_fix .. (indent_fix:sub(-1) == "\n" and "" or nl) .. table.concat(add) .. gind .. "</game>"
-      out = text:sub(1, s - 1) .. nb .. text:sub(e + 1)
-      what = (#add > 0 or images_changed) and "updated" or "desc"
+      pieces[#pieces+1]=block
+      pos=b+1
+    end
+    if matched>0 then
+      if not changed then return nil end
+      out=table.concat(pieces)
+      what=images_changed and "updated" or "desc"
     else
-      local a = nil
-      local p0 = 1
-      while true do   -- ultimo </gameList>
-        local x = text:find("</gameList>", p0, true)
+      local a=nil
+      local p0=1
+      while true do
+        local x=text:find("</gameList>",p0,true)
         if not x then break end
-        a, p0 = x, x + 1
+        a,p0=x,x+1
       end
-      if not a then return nil, "gamelist.xml sem </gameList>" end
-      out = text:sub(1, a - 1):gsub("[ \t]*$", "") .. entry(nl) .. text:sub(a)
-      what = "added"
+      if not a then return nil,"gamelist.xml sem </gameList>" end
+      out=text:sub(1,a-1):gsub("[ \t]*$","")..entry(nl)..text:sub(a)
+      what="added"
     end
     -- copia de seguranca (so uma vez)
     local bak = path .. ".r36sbr.bak"

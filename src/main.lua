@@ -781,6 +781,8 @@ function love.load(args)
   -- sem forcar 640x480 no dispositivo. O layout logico permanece 640x480.
   local w,h,flags=love.window.getMode()
   App.auto_display={w=w,h=h,flags=flags}
+  local D=require("core.manual_display")
+  pcall(D.identify)
   App.configure_display()
 
   -- etapas reais da inicializacao (a tela de abertura mostra o andamento)
@@ -1035,7 +1037,19 @@ function App.disclaimer_accepted()
   if not App.saved_resolution_checked then
     App.saved_resolution_checked=true
     local saved=Prefs.get("display_mode")
-    if saved and saved~="auto" then App.push("resolution",{boot=saved}) end
+    local D=require("core.manual_display")
+    local dw,dh=D.current(love.window)
+    local sw,sh=D.parse(saved)
+    if sw and (sw~=dw or sh~=dh) then
+      App.push("resolution",{boot=saved})
+    elseif not saved then
+      local dv=D.device
+      if dv and dv.w and (dv.w~=dw or dv.h~=dh) then
+        App.push("resolution",{first=true,auto_try=dv.w.."x"..dv.h})
+      elseif not Display.detected then
+        App.push("resolution",{first=true})
+      end
+    end
   end
 end
 

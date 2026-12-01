@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## [0.7.6-beta] - 2026-11-30
+
+- Reconhecimento do modelo do console pelo Device Tree e tentativa de aplicar a resolução correspondente no primeiro acesso, baseado no R36S PORT HUB 0.5.5 de Lag do Lira (GPL-3.0).
+- Seleção manual com parâmetros SDL explícitos, verificação das dimensões gráficas efetivas, modo automático e restauração segura após 15 segundos. Preservada a compensação de painéis 720x720 e o layout interno 640x480 dos temas Pulse e Matrix.
+- Migração de metadados da 0.7.0-beta: launcher antigo, caminhos de imagens legados, aliases da mesma pasta Ports, campos vazios e entradas duplicadas; preservação das imagens personalizadas e dos demais jogos.
+- Testes automatizados de resolução, gamelist, instalação e OTA. Modos físicos dependem do firmware; compatibilidade com todos os consoles e frontends ainda não foi validada fisicamente.
+
 ## [0.7.5-beta] - 2026-11-30
 
 - Lista manual de resoluções comuns e detectadas, mesmo quando o SDL informa apenas o modo atual.
