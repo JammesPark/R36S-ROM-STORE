@@ -13,6 +13,7 @@ function M.parse(s)
   if dimensions(w,h) then return w,h end
 end
 M.KNOWN = {
+  { "rg52mini", "AISLPC RG52 Mini", 1280, 720 },
   { "rgcubexx", "Anbernic RG CubeXX", 720, 720 }, { "rgcube", "Anbernic RG Cube", 720, 720 },
   { "rg34xx", "Anbernic RG34XX", 720, 480 }, { "rg28xx", "Anbernic RG28XX", 640, 480 },
   { "rg35xx", "Anbernic RG35XX", 640, 480 }, { "rg40xxv", "Anbernic RG40XX V", 640, 480 },

@@ -46,7 +46,7 @@ function S:draw()
   if #self.items == 0 then
     G.panel(12, LIST_Y + 4, T.W - 24, 380, { bg = T.c.bg1 })
     G.text(T.f.pix16, L("SEM NOVIDADES"), 12, LIST_Y + 150, T.c.dim, "center", T.W - 24)
-    G.text(T.f.body, L("Não existem novidades no momento.\nNovos ports e atualizações do catálogo aparecem aqui."),
+    G.text(T.f.body, L("Não existem novidades no momento.\nNovas ROMs e atualizações do catálogo aparecem aqui."),
       12, LIST_Y + 180, T.c.faint, "center", T.W - 24)
     G.hints({ { "b", L("Voltar") } })
     return

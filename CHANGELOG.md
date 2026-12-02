@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## [0.7.8-beta] - 2026-12-01
+
+- Corrige a proporção e a centralização em painéis rotacionados e reconhece o modelo AISLPC RG52 Mini, preservando telas quadradas e o layout 640x480.
+- Corrige mensagens de instalação de ROMs, textos de busca e novidades nos quatro idiomas; remove o atalho duplicado da Temas Store em Aparência.
+- Adiciona seleção do mecanismo de download: normal, automático, Aria2 com duas ou quatro conexões quando instalado no sistema, com retorno seguro ao cURL/Wget.
+- Preserva a recuperação de downloads e as validações da versão anterior. Testes físicos de resolução e do Aria2 ainda necessários; o executável Aria2 não está incluído.
+
 ## [0.7.7-beta] - 2026-12-01
 
 - Recuperação segura de downloads de ROMs travados em 99% (incluindo o cenário relatado no AeUX): após 15 segundos sem confirmação, somente arquivos com tamanho exato informado pelo servidor podem ser recuperados.

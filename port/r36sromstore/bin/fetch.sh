@@ -125,6 +125,61 @@ run_dl() {
   return "$result"
 }
 
+# Experimental: only the ROM installer requests segmented downloads.
+# Keep random-access data separate from OUTFILE until explicit success.
+CONNECTIONS="${7:-1}"
+case "$CONNECTIONS" in 2|4) ;; *) CONNECTIONS=1 ;; esac
+ARIA=""
+if [ "$CONNECTIONS" -gt 1 ] && [ ! -e "$OUTFILE" ]; then
+  case "$URL" in
+    https://*) if have aria2c && aria2c --version >/dev/null 2>&1; then ARIA=aria2c; fi ;;
+  esac
+fi
+if [ -n "$ARIA" ]; then
+  ADIR="$OUTFILE.accel"
+  AMARK="$RCFILE.aria2"
+  if mkdir "$ADIR" && printf '1\n' > "$AMARK"; then
+    [ ! -e "$RCFILE.cancel" ] || cancel
+    "$ARIA" --no-conf=true --enable-rpc=false --follow-torrent=false --follow-metalink=false \
+      --check-certificate=true --no-netrc=true --file-allocation=none --enable-mmap=false \
+      --auto-file-renaming=false --allow-overwrite=false --continue=false \
+      --max-concurrent-downloads=1 --max-connection-per-server="$CONNECTIONS" --split="$CONNECTIONS" \
+      --min-split-size=8M --connect-timeout=20 --timeout=30 --lowest-speed-limit=1 \
+      --max-tries=2 --retry-wait=3 --human-readable=false --enable-color=false \
+      --summary-interval=1 --show-console-readout=true --download-result=hide \
+      --user-agent="$UA" --dir="$ADIR" --out=payload -- "$URL" &
+    CPID=$!
+    if ! printf '%s\n' "$CPID" > "$PIDFILE"; then cancel; fi
+    [ ! -e "$RCFILE.cancel" ] || cancel
+    wait "$CPID"
+    RC=$?
+    CPID=""
+    rm -f "$PIDFILE"
+    [ ! -e "$RCFILE.cancel" ] || cancel
+    if [ "$RC" -eq 0 ] && [ -s "$ADIR/payload" ] && [ ! -e "$ADIR/payload.aria2" ]; then
+      if mv "$ADIR/payload" "$OUTFILE"; then
+        rm -rf "$ADIR"
+        finish 0
+        exit 0
+      fi
+      finish 23
+      exit 23
+    fi
+    case "$RC" in
+      3|24) finish 22; exit 22 ;;
+      9) finish 23; exit 23 ;;
+      130|137|143) finish "$RC"; exit "$RC" ;;
+    esac
+    # Never resume curl from a sparse segmented file.
+    rm -rf "$ADIR" || { finish 23; exit 23; }
+    rm -f "$AMARK" || { finish 23; exit 23; }
+    echo "[fetch] aria2 unavailable or failed; restarting with conventional downloader" >&2
+  else
+    finish 23
+    exit 23
+  fi
+fi
+
 ATTEMPT=0
 FLAGS=""
 RC=1

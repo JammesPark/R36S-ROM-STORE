@@ -76,7 +76,7 @@ end
 --- preferencias que "Restaurar preferencias" volta ao padrao (idioma, tema,
 --- brilho, FTP, favoritos e historicos ficam como estao)
 local RESET_KEYS = { "start_screen", "exit_mode", "anim", "eco", "notif", "notif_info", "notif_alert",
-  "notif_downloads", "ftp_notif_done", "ftp_notif_fail", "music", "music_vol", "sfx", "sfx_vol", "notif_sound",
+  "download_engine", "notif_downloads", "ftp_notif_done", "ftp_notif_fail", "music", "music_vol", "sfx", "sfx_vol", "notif_sound",
   "font_size", "list_sort", "fav_sort", "cat_auto", "upd_notify", "notif_pos", "rec_fps", "stream_fps" }
 
 local function reset_prefs()
@@ -331,6 +331,10 @@ function X.downloads_rows(dl_status)
     return d, e
   end
   return {
+    pref_choice(L("Mecanismo de download"), L("ROMs a partir de 32 MiB: Aria2 quando disponível; cURL/Wget como alternativa."), "download_engine", {
+      { id = "auto", label = L("Automático") }, { id = "normal", label = L("Normal") },
+      { id = "accelerated", label = L("Acelerado (2 conexões)") }, { id = "turbo", label = L("Turbo (4 conexões)") },
+    }, "auto"),
     { kind = "action", label = L("Senhas de arquivos compactados"),
       desc = L("O Hub tenta sem senha, depois as senhas dos grupos de ports e o arquivo senhas.txt. Se falhar, permite digitar a senha com o teclado do console."),
       value = function()

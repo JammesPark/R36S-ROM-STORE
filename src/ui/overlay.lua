@@ -304,7 +304,7 @@ function O.draw_install(app, j)
     O._confirm = O._confirm or { sel = 2 }
     O._confirm_job = j
     local d = {
-      title = L("Port já instalado"),
+      title = (j.opts and j.opts.mode == "rom") and L("ROM já instalada") or L("Port já instalado"),
       kind = "warn",
       body = L("Estes itens já existem em ") .. ((j.opts and j.opts.dest_dir) or C.PORTS_DIR) .. ":\n" .. table.concat(names, "\n")
         .. ((j.opts and j.opts.mode == "extract")
@@ -502,13 +502,13 @@ function O.on_install_finished(app, j)
   end
   if j.result == "done" then
     local body = p.name .. L(" foi instalado em ") .. ((j.opts and j.opts.dest_dir) or C.PORTS_DIR) .. "." .. del_txt .. "\n\n"
-      .. (j.es_cover and L("Reinicie o EmulationStation para o jogo aparecer na lista de Ports com a capa.")
-        or L("Reinicie o EmulationStation para o jogo aparecer na lista de Ports."))
+      .. (jo.mode == "rom" and L("Reinicie o EmulationStation para atualizar a lista de jogos.") or (j.es_cover and L("Reinicie o EmulationStation para o jogo aparecer na lista de Ports com a capa.")
+        or L("Reinicie o EmulationStation para o jogo aparecer na lista de Ports.")))
     if p.requires_files then
       body = body .. L("\n\nAtenção: este port precisa dos arquivos do jogo original. Consulte as instruções do port.")
     end
     app.show_dialog({
-      title = L("Port instalado!"),
+      title = jo.mode == "rom" and L("ROM instalada!") or L("Port instalado!"),
       kind = "ok",
       body = body,
       buttons = {
@@ -517,7 +517,7 @@ function O.on_install_finished(app, j)
           app.show_dialog({
             title = L("Reiniciar EmulationStation?"),
             kind = "info",
-            body = L("O R36S ROM STORE será fechado e o EmulationStation será reiniciado para atualizar a lista de Ports."),
+            body = jo.mode == "rom" and L("O R36S ROM STORE será fechado e o EmulationStation será reiniciado para atualizar a lista de jogos.") or L("O R36S ROM STORE será fechado e o EmulationStation será reiniciado para atualizar a lista de Ports."),
             buttons = { { label = L("REINICIAR"), fn = app.request_es_restart }, { label = "VOLTAR" } },
           })
         end },

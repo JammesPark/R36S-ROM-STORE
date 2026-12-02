@@ -758,7 +758,8 @@ function App.configure_display(width, height)
     App.canvas = nil
   end
   if changed then
-    U.log("video: painel fisico", Display.label(), "origem", Display.physical_source,
+    U.log("video: painel fisico", Display.label(), "nativo", Display.native_w .. "x" .. Display.native_h,
+      "rotacionado", tostring(Display.rotated), "origem", Display.physical_source,
       "SDL", Display.width .. "x" .. Display.height, "via", Display.source,
       "escala SDL", string.format("%.3fx%.3f",Display.scale_x,Display.scale_y),
       "viewport", string.format("%.1f,%.1f",Display.x,Display.y),
@@ -791,7 +792,7 @@ function love.load(args)
   -- etapas reais da inicializacao (a tela de abertura mostra o andamento)
   local steps = {
     { L("Carregando configurações..."), function() Covers.init(); Music.init(); Sfx.load() end },
-    { L("Lendo ports instalados..."), function() Manifest.load(); Downloads.load(); Manifest.rescan() end },
+    { L("Lendo ROMs instaladas..."), function() Manifest.load(); Downloads.load(); Manifest.rescan() end },
     { L("Preparando ferramentas..."), function()
       require("core.net").start_watch(4)   -- estado do Wi-Fi (rodape do menu) sem travar a tela
       Stream.on_notify = function(text, kind) App.toast(text, kind) end

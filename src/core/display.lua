@@ -8,6 +8,7 @@ local M = {
   scale = 1, scale_x = 1, scale_y = 1,
   x = 0, y = 0, source = "fallback", detected = false,
   physical_source = "unknown",
+  native_w = 640, native_h = 480, rotated = false,
 }
 
 local function valid(w, h)
@@ -117,8 +118,27 @@ function M.detect(graphics,window,resize_w,resize_h,read,list)
   end
   local pw,ph,p_source=M.probe_physical(read,list)
   if not pw then pw,ph,p_source=w,h,source end
-  local changed=(w~=M.width or h~=M.height or pw~=M.physical_w
+  local native_w,native_h=pw,ph
+  -- DRM often reports the native portrait panel while SDL already rotates it.
+  -- Use the surface orientation when the reciprocal aspect matches. Also
+  -- accept the desktop mode as corroboration for a lower-resolution surface.
+  -- Do not infer rotation from a mere difference in aspect (e.g. RGB30).
+  local rotated=false
+  if source~="fallback" and ((pw<ph and w>h) or (pw>ph and w<h)) then
+    local function same_aspect(a,b)
+      return math.abs(a/b - 1) <= 0.02
+    end
+    local dw,dh=pair(window and window.getDesktopDimensions)
+    local desktop_matches=dw and ((dw>dh and w>h) or (dw<dh and w<h))
+      and same_aspect(dw/dh,ph/pw)
+    if same_aspect(w/h,ph/pw) or desktop_matches then
+      pw,ph=ph,pw
+      rotated=true
+    end
+  end
+  local changed=(native_w~=M.native_w or native_h~=M.native_h or rotated~=M.rotated or w~=M.width or h~=M.height or pw~=M.physical_w
     or ph~=M.physical_h or source~=M.source or p_source~=M.physical_source)
+  M.native_w,M.native_h,M.rotated=native_w,native_h,rotated
   M.width,M.height,M.source=w,h,source
   M.physical_w,M.physical_h,M.physical_source=pw,ph,p_source
   M.detected = source~="fallback" or p_source~="fallback"

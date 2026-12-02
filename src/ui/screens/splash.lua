@@ -10,7 +10,7 @@ local C = require("config")
 local lg = love.graphics
 
 local S = {}
-local SLOGAN = "Your Port. Your Console. Your Adventure."
+local SLOGAN = "Your ROMs. Your Console. Your Adventure."
 
 function S:enter(p)
   self.steps = p.steps or {}

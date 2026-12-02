@@ -350,11 +350,17 @@ local function run()
   local owner_file=PIDF..".owner"
   local cancel_file=RCF..".cancel"
   local fetch_log=CONTROL.."/fetch.log"
-  local wrapper_script=[[sh "$1" get "$2" "$3" "$4" "$5"
+  local connections = 1
+  if job.mode == "rom" and server_size and server_size >= 32 * 1024 * 1024 then
+    if job.download_engine == "turbo" then connections = 4
+    elseif job.download_engine == "accelerated" or job.download_engine == "auto" then connections = 2 end
+  end
+  local aria_marker = RCF..".aria2"
+  local wrapper_script=[[sh "$1" get "$2" "$3" "$4" "$5" 0 "$7"
 r=$?
 printf '%s\n' "$r" > "$6.tmp" && mv -f "$6.tmp" "$6"
 exit "$r"]]
-  local command="sh -c "..shq(wrapper_script).." r36s-rom-download "..shq(job.fetch_sh).." "..shq(job.url).." "..shq(PART).." "..shq(PIDF).." "..shq(RCF).." "..shq(wrapper_rc).." >"..shq(fetch_log).." 2>&1 &"
+  local command="sh -c "..shq(wrapper_script).." r36s-rom-download "..shq(job.fetch_sh).." "..shq(job.url).." "..shq(PART).." "..shq(PIDF).." "..shq(RCF).." "..shq(wrapper_rc).." "..shq(tostring(connections)).." >"..shq(fetch_log).." 2>&1 &"
   if not sh(command) then return fail("net_error","Não foi possível iniciar o downloader") end
   downloader_active=true
   local function diagnostics(reason)
@@ -376,7 +382,10 @@ exit "$r"]]
     if not pid or tonumber(pid) <= 1 then return nil end
     -- Não sinalizar PID reciclado ou pertencente a outro aplicativo.
     local argv = read_all("/proc/" .. pid .. "/cmdline")
-    if argv and ("\0" .. argv .. "\0"):find("\0" .. PART .. "\0", 1, true) then return pid end
+    if argv then
+      local args = "\0" .. argv .. "\0"
+      if args:find("\0" .. PART .. "\0", 1, true) or args:find("\0--dir=" .. PART .. ".accel\0", 1, true) then return pid end
+    end
   end
   local function stop_download()
     local f = io.open(cancel_file, "wb")
@@ -415,12 +424,20 @@ exit "$r"]]
     rc = status()
     if rc ~= nil then break end
     local now = love.timer.getTime()
+    local accelerated = read_all(aria_marker) ~= nil
     local done = fsize(PART) or 0
+    if accelerated then
+      -- File length is not progress for random-access segmented downloads.
+      local progress = capture("tail -c 4096 " .. shq(fetch_log) .. " 2>/dev/null")
+      local count
+      for n in progress:gmatch("(%d+)B?/%d+B?%(") do count = tonumber(n) end
+      done = math.min(count or math.max(last_push,0), job.server_size or math.huge)
+    end
     if done ~= last_push then
       send({ t = "progress", phase = "download", done = done, total = expected })
       last_push, last_change = done, now
     end
-    if job.server_size and done == job.server_size then full_since = full_since or now
+    if not accelerated and job.server_size and done == job.server_size then full_since = full_since or now
     else full_since = nil end
     local reason
     if job.server_size and done > job.server_size then reason = "Download excedeu o tamanho esperado."
@@ -431,7 +448,7 @@ exit "$r"]]
       diagnostics(reason)
       -- Read status again before our own stop can generate a cancellation rc.
       rc=status()
-      local may_recover=job.mode=="rom" and not check_cancel()
+      local may_recover=job.mode=="rom" and not accelerated and not read_all(aria_marker) and not check_cancel()
         and Recovery.eligible(rc,done,job.server_size)
       if rc~=nil then break end
       if stop_download() then

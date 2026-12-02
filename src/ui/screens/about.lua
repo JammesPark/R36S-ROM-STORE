@@ -192,7 +192,7 @@ function S:draw_content()
         G.rect(x, y - 8, TEXT_W, 1, T.c.line)
         local info = {
           { L("Pasta de ports"), C.PORTS_DIR },
-          { L("Catálogo"), Catalog.source_label() .. string.format(" (%d ports)", #Catalog.ports) },
+          { L("Catálogo"), Catalog.source_label() .. string.format(" (%d ROMs)", #Catalog.ports) },
           { L("Fonte online"), Catalog.remote_url or L("não configurada") },
           { L("Atualizado em"), Catalog.updated ~= "" and Catalog.updated or "—" },
         }

@@ -108,7 +108,7 @@ function S:draw()
     G.text(T.f.body, L("Os resultados aparecem aqui enquanto você digita."), 12, RES_Y + rh / 2 - 9, T.c.faint, "center", T.W - 24)
   elseif #self.results == 0 then
     G.text(T.f.pix16, L("NENHUM RESULTADO"), 12, RES_Y + rh / 2 - 22, T.c.dim, "center", T.W - 24)
-    G.text(T.f.small, L("Nenhum port com \"") .. self.query .. L("\" no nome."), 12, RES_Y + rh / 2 + 4, T.c.faint, "center", T.W - 24)
+    G.text(T.f.small, L("Nenhuma ROM com \"") .. self.query .. L("\" no nome."), 12, RES_Y + rh / 2 + 4, T.c.faint, "center", T.W - 24)
   else
     for i = self.scroll + 1, math.min(#self.results, self.scroll + VISIBLE) do
       local p = self.results[i]

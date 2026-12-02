@@ -133,6 +133,7 @@ function I.start(p, opts)
     rom_system = opts.rom_system, rom_root=rom_root,
     rom_filename = opts.mode == "rom" and RomStorage.filename(p) or nil,
     fetch_sh = C.FETCH_SH,
+    download_engine = require("core.prefs").get("download_engine") or "auto",
     margin = C.SPACE_MARGIN,
     protected = C.PROTECTED_NAMES,
     allow_no_script = p.allow_no_script,
