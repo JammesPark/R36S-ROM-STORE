@@ -14,8 +14,9 @@ local S = {}
 
 local LIST_X, LIST_Y, LIST_W = 12, 50, 330
 local ROW_H = 32
-local VIS = 12
-local PX, PY, PW, PH = 352, 50, 276, 396
+local function visible() return 12+math.floor(math.max(0,(T.H or 480)-480)/ROW_H) end
+local PX, PY, PW = 352, 50, 276
+local function panel_h() return (T.H or 480)-84 end
 
 function S:enter(p)
   self.p = p or {}
@@ -92,16 +93,16 @@ function S:draw()
   local n = #self.list
   if n == 0 then
     G.text(T.f.body, self.p.special == "favs" and L("Nenhum favorito ainda. Aperte SELECT num jogo para marcar.")
-      or (self.p.special == "recent" and L("Nenhum jogo aberto pelo hub ainda.") or L("Nenhum jogo neste sistema.")),
+      or (self.p.special == "recent" and L("Nenhum jogo aberto pela loja ainda.") or L("Nenhum jogo neste sistema.")),
       40, 210, T.c.dim, "center", T.W - 80)
     G.hints({ { "b", L("Voltar") } })
     return
   end
   if CV.active() then self:draw_showcase(); return end
-  if self.sel > self.top + VIS then self.top = self.sel - VIS end
+  if self.sel > self.top + visible() then self.top = self.sel - visible() end
   if self.sel <= self.top then self.top = self.sel - 1 end
   -- lista
-  for i = self.top + 1, math.min(n, self.top + VIS) do
+  for i = self.top + 1, math.min(n, self.top + visible()) do
     local it = self.list[i]
     local y = LIST_Y + (i - self.top - 1) * ROW_H
     local on = i == self.sel
@@ -115,15 +116,15 @@ function S:draw()
     G.text_fit(T.f.body, it.g.name, x, y + 6, LIST_W - (x - LIST_X) - 10 - (sub ~= "" and 90 or 0), on and T.c.text or T.c.dim)
     if sub ~= "" then G.text_fit(T.f.small, it.sys.fullname, LIST_X + LIST_W - 96, y + 8, 88, T.c.faint) end
   end
-  if n > VIS then
-    local track = VIS * ROW_H - 6
-    local h = math.max(16, track * VIS / n)
-    G.rect(LIST_X + LIST_W + 2, LIST_Y + (track - h) * (self.top / math.max(1, n - VIS)), 3, h, T.c.accent2, 1, 0.7)
+  if n > visible() then
+    local track = visible() * ROW_H - 6
+    local h = math.max(16, track * visible() / n)
+    G.rect(LIST_X + LIST_W + 2, LIST_Y + (track - h) * (self.top / math.max(1, n - visible())), 3, h, T.c.accent2, 1, 0.7)
   end
   -- painel do jogo escolhido
   local it = self.list[self.sel]
   local g, sys = it.g, it.sys
-  G.panel(PX, PY, PW, PH, { bg = T.c.bg1 })
+  G.panel(PX, PY, PW, panel_h(), { bg = T.c.bg1 })
   local cw, ch = PW - 24, 170
   local cx, cy = PX + 12, PY + 12
   if self.img then
@@ -149,12 +150,12 @@ function S:draw()
   if g.genre and g.genre ~= "" then info[#info + 1] = { L("Gênero"), g.genre } end
   if g.size then info[#info + 1] = { L("Tamanho"), U.format_bytes(g.size) } end
   for _, kv in ipairs(info) do
-    if ty > PY + PH - 34 then break end
+    if ty > PY + panel_h() - 34 then break end
     G.text(T.f.small, kv[1], PX + 12, ty, T.c.faint)
     G.text_fit(T.f.small, kv[2], PX + 110, ty, PW - 122, T.c.dim)
     ty = ty + 17
   end
-  G.text_fit(T.f.small, g.rel or g.file, PX + 12, PY + PH - 22, PW - 24, T.c.faint)
+  G.text_fit(T.f.small, g.rel or g.file, PX + 12, PY + panel_h() - 22, PW - 24, T.c.faint)
   local hs = { { "a", L("Jogar") } }
   if #sys.emulators > 0 then hs[#hs + 1] = { "x", L("Emulador") } end
   hs[#hs + 1] = { "select", Lib.is_fav(g) and L("Desfavoritar") or L("Favoritar") }
@@ -224,8 +225,8 @@ function S:action(act)
   local it = self.list[self.sel]
   if act == "up" then self.sel = (self.sel - 2) % n + 1
   elseif act == "down" then self.sel = self.sel % n + 1
-  elseif act == "l1" or act == "left" then self.sel = math.max(1, self.sel - VIS)
-  elseif act == "r1" or act == "right" then self.sel = math.min(n, self.sel + VIS)
+  elseif act == "l1" or act == "left" then self.sel = math.max(1, self.sel - visible())
+  elseif act == "r1" or act == "right" then self.sel = math.min(n, self.sel + visible())
   elseif act == "select" then
     local on = Lib.toggle_fav(it.g)
     App.toast(on and (it.g.name .. L(" adicionado aos favoritos")) or (it.g.name .. L(" removido dos favoritos")), "info")

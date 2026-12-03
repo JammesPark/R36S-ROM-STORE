@@ -28,7 +28,9 @@ function S:update()
     local st = self.steps[self.i]
     if st then
       self.msg = st[1]
+      local started=love.timer.getTime()
       local ok, e = pcall(st[2])
+      require("lib.util").log("boot:",self.i,string.format("%.0f ms",(love.timer.getTime()-started)*1000))
       if not ok then print("[r36sbr] etapa de inicializacao falhou: " .. tostring(st[1]) .. ": " .. tostring(e)) end
     else
       self.done = true

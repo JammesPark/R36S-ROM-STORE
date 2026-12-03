@@ -6,7 +6,7 @@ local Icons=require("ui.icons")
 local Defs=require("ui.settings_defs")
 local S={}
 local P=require("ui.side_panel")
-local VIS=P.VIS
+local function visible() P.reflow();return P.VIS end
 
 function S.index(id)
   for i,c in ipairs(Defs.LIST) do if c.id==id then return i end end
@@ -31,8 +31,8 @@ function S:action(act)
   if n==0 then return end
   if act=="up" then self.sel=(self.sel-2)%n+1
   elseif act=="down" then self.sel=self.sel%n+1
-  elseif act=="l1" then self.sel=math.max(1,self.sel-VIS)
-  elseif act=="r1" then self.sel=math.min(n,self.sel+VIS)
+  elseif act=="l1" then self.sel=math.max(1,self.sel-visible())
+  elseif act=="r1" then self.sel=math.min(n,self.sel+visible())
   elseif act=="a" then App.push("settings_cat",{id=Defs.LIST[self.sel].id,sidebar_top=self.top}) end
 end
 return S

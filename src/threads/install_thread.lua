@@ -356,12 +356,12 @@ local function run()
     elseif job.download_engine == "accelerated" or job.download_engine == "auto" then connections = 2 end
   end
   local aria_marker = RCF..".aria2"
-  local wrapper_script=[[sh "$1" get "$2" "$3" "$4" "$5" 0 "$7"
+  local wrapper_script=[[sh "$1" get "$2" "$3" "$4" "$5" 0 "$7" "${8:-0}"
 r=$?
 printf '%s\n' "$r" > "$6.tmp" && mv -f "$6.tmp" "$6"
 exit "$r"]]
-  local command="sh -c "..shq(wrapper_script).." r36s-rom-download "..shq(job.fetch_sh).." "..shq(job.url).." "..shq(PART).." "..shq(PIDF).." "..shq(RCF).." "..shq(wrapper_rc).." "..shq(tostring(connections)).." >"..shq(fetch_log).." 2>&1 &"
-  if not sh(command) then return fail("net_error","Não foi possível iniciar o downloader") end
+  local command="sh -c "..shq(wrapper_script).." r36s-rom-download "..shq(job.fetch_sh).." "..shq(job.url).." "..shq(PART).." "..shq(PIDF).." "..shq(RCF).." "..shq(wrapper_rc).." "..shq(tostring(connections)).." "..shq(tostring(not server_size and catalog_size or 0)).." >"..shq(fetch_log).." 2>&1 &"
+  if not sh(command) then return fail("net_error",L("Não foi possível iniciar o downloader")) end
   downloader_active=true
   local function diagnostics(reason)
     local function safe(path)
@@ -418,7 +418,7 @@ exit "$r"]]
     if check_cancel() then
       if stop_download() then downloader_active=false;return cancel_done() end
       log("download: cancelamento sem confirmação; temporário preservado")
-      send({t="error",code="net_error",detail="Downloader não encerrou; reinicie a loja."})
+      send({t="error",code="net_error",detail=L("Downloader não encerrou; reinicie a loja.")})
       return
     end
     rc = status()
@@ -440,9 +440,9 @@ exit "$r"]]
     if not accelerated and job.server_size and done == job.server_size then full_since = full_since or now
     else full_since = nil end
     local reason
-    if job.server_size and done > job.server_size then reason = "Download excedeu o tamanho esperado."
-    elseif full_since and now-full_since >= (job.mode=="rom" and 15 or 90) then reason = "Sem confirmação após receber o tamanho esperado."
-    elseif now-last_change >= 300 then reason = "Sem transferência de dados por 5 minutos." end
+    if job.server_size and done > job.server_size then reason = L("Download excedeu o tamanho esperado.")
+    elseif full_since and now-full_since >= (job.mode=="rom" and 15 or 90) then reason = L("Sem confirmação após receber o tamanho esperado.")
+    elseif now-last_change >= 300 then reason = L("Sem transferência de dados por 5 minutos.") end
     if reason then
       log("download: limite de espera", reason, "bytes", done, "esperado", tostring(expected))
       diagnostics(reason)
@@ -459,7 +459,7 @@ exit "$r"]]
         -- A late explicit transport failure must not be hidden by recovery.
         -- TERM/INT/KILL may have been produced by our own stop_download.
         if final_rc and final_rc~=0 and final_rc~=143 and final_rc~=137 and final_rc~=130 then
-          return fail("net_error","Downloader informou erro "..tostring(final_rc))
+          return fail("net_error",L("Downloader informou erro ")..tostring(final_rc))
         end
         -- Transfer has stopped. Copy to a separate file before verification;
         -- never install from the downloader's original output.
@@ -473,7 +473,7 @@ exit "$r"]]
         log("download: conclusão ausente; cópia isolada para verificação",done,"bytes")
         break
       end
-      send({t="error",code="net_error",detail=reason .. " Downloader não encerrou."})
+      send({t="error",code="net_error",detail=reason .. L(" Downloader não encerrou.")})
       return
     end
   end
@@ -512,7 +512,7 @@ exit "$r"]]
     local low = lower(head):gsub("^%s+", "")
     if low:find("^<!doct") or low:find("^<html") or low:find("^<%?xml")
         or low:sub(1,1)=="{" or low:sub(1,1)=="[" then
-      return fail("not_zip", "Resposta HTML/JSON/XML, não uma ROM")
+      return fail("not_zip", L("Resposta HTML/JSON/XML, não uma ROM"))
     end
     fmt = "rom_direct"
   end
@@ -528,7 +528,7 @@ exit "$r"]]
   end
   log("formato do pacote:", fmt)
   if recovered and not Recovery.accept_format(fmt,job.sha256) then
-    return fail("net_error","Download sem confirmação: ROM sem SHA-256 ou arquivo verificável.")
+    return fail("net_error",L("Download sem confirmação: ROM sem SHA-256 ou arquivo verificável."))
   end
   if job.server_size and got ~= job.server_size then
     -- o servidor informou o tamanho e o arquivo veio diferente: download incompleto
@@ -537,12 +537,15 @@ exit "$r"]]
     -- sem tamanho do servidor: o download terminou sem erro (curl/wget), mas o
     -- tamanho difere do catalogo, que pode estar arredondado. O hash (se houver)
     -- e a extracao (que falha com arquivo cortado), logo abaixo, conferem.
-    log("aviso: tamanho baixado " .. got .. " difere do catalogo " .. expected .. " (servidor nao informou o tamanho)")
+    log("aviso: tamanho baixado " .. got .. " difere do catalogo " .. expected .. L(" (servidor nao informou o tamanho)"))
+    if fmt == "rom_direct" and got < expected * 0.95 and (not job.sha256 or job.sha256=="") and (not job.md5 or job.md5=="") then
+      return fail("size_mismatch", string.format("%d|%d", got, expected))
+    end
   end
   if job.sha256 and job.sha256 ~= "" then
     local sum = capture("sha256sum " .. shq(PART) .. " 2>/dev/null"):match("^(%x+)")
     if not sum then
-      if job.mode=="rom" then return fail("checksum","SHA-256 indisponível") end
+      if job.mode=="rom" then return fail("checksum",L("SHA-256 indisponível")) end
       log("sha256sum indisponivel; pulando verificacao")
     elseif lower(sum) ~= lower(job.sha256) then
       return fail("checksum")
@@ -563,7 +566,7 @@ exit "$r"]]
   if job.mode == "rom" then
     if not sh("command -v python3 >/dev/null 2>&1") then return fail("no_python") end
     local helper = love.filesystem.read("threads/rom_install.py")
-    if not helper then return fail("internal", "rom_install.py não encontrado") end
+    if not helper then return fail("internal", L("rom_install.py não encontrado")) end
     local helper_path = WORK .. "/rom_install.py"
     local f = io.open(helper_path, "wb")
     if not f then return fail("no_write", helper_path) end
@@ -581,7 +584,7 @@ exit "$r"]]
       .. " --sevenzip " .. shq(seven) .. " --cancel " .. shq(cancel_flag)
       .. (recovered and " --recovered" or "")
     local pipe = io.popen(cmd .. " 2>&1; echo __ROM_EXIT:$?")
-    if not pipe then return fail("internal", "Não foi possível iniciar instalador de ROM") end
+    if not pipe then return fail("internal", L("Não foi possível iniciar instalador de ROM")) end
     local code, detail, installed, skipped, exitcode
     for line in pipe:lines() do
       local phase,total=line:match("^PHASE|([%w_]+)|(%d+)$")
@@ -601,7 +604,7 @@ exit "$r"]]
     end
     pipe:close()
     if cancelled or code=="cancelled" then return cancel_done() end
-    if exitcode ~= 0 or not installed then return fail(code or "internal",detail or "Falha no instalador de ROM") end
+    if exitcode ~= 0 or not installed then return fail(code or "internal",detail or L("Falha no instalador de ROM")) end
     cleanup()
     sh("sync")
     send({t="done",entries={installed},skipped_extract=skipped=="1"})
@@ -691,7 +694,7 @@ exit "$r"]]
         unpacked = unpacked + (tonumber(size) or 0)
         name = name:gsub(" %-> .*$", ""):gsub(" link to .*$", "")
         if line:sub(1,1) == "l" or line:sub(1,1) == "h" then
-          return fail("unsafe_zip", "TAR: link nao permitido")
+          return fail("unsafe_zip", L("TAR: link nao permitido"))
         end
         if name:sub(1, 1) == "/" or name:find("%.%./") or name:find("/%.%.$") or name == ".." then
           return fail("unsafe_zip", name)

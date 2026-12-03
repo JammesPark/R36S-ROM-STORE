@@ -96,13 +96,13 @@ function M.manifest_from_zip_head(data)
       if method == 8 then
         local ok, txt = pcall(love.data.decompress, "string", "deflate", raw)
         if ok and txt then return txt end
-        return nil, "falha ao descompactar o manifesto"
+        return nil, L("falha ao descompactar o manifesto")
       end
-      return nil, "compressao nao suportada (" .. method .. ")"
+      return nil, L("compressao nao suportada (") .. method .. ")"
     end
     i = start + csize
   end
-  return nil, "manifesto nao encontrado no comeco do pacote"
+  return nil, L("manifesto nao encontrado no comeco do pacote")
 end
 
 --- texto de novidades a partir das listas do manifesto
@@ -214,7 +214,7 @@ end
 local function finish(info, err)
   if not info then
     M.state, M.error = "error", err
-    pcall(function() require("core.netlog").add(L("Atualizações do hub"), M.source_url(), err) end)
+    pcall(function() require("core.netlog").add(L("Atualizações da loja"), M.source_url(), err) end)
   elseif not tostring(info.url or ""):match("^https?://") then
     M.state, M.error = "error", L("O link do pacote de atualização é inválido.")
   else

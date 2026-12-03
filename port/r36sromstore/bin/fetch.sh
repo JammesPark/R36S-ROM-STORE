@@ -14,43 +14,96 @@
 #
 # Codigos em ARQ_RC: 0 = ok; 143/137 = cancelado; outros = erro do curl/wget.
 
+case "${R36SBR_LD_SET:-}" in
+  1) export LD_LIBRARY_PATH="$R36SBR_LD_ORIG"; unset LD_PRELOAD ;;
+  0) unset LD_LIBRARY_PATH LD_PRELOAD ;;
+esac
+if [ "$1" = "system-curl" ]; then shift; exec curl -q "$@"; fi
+
 MODE="$1"
 URL="$2"
-UA="Mozilla/5.0 (R36SPORTSBR-STORE/BETA)"
+UA="Mozilla/5.0 (R36S-ROM-STORE/BETA)"
 
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# Erros de TLS/certificado: consoles com relogio/certificados antigos falham aqui.
-is_tls_error() {
-  case "$1" in 35|51|53|54|58|59|60|77|83|90|91) return 0 ;; esac
+# Bundled binary is copied into a private executable directory: SD cards may
+# be mounted noexec. Verify its packaged digest before running it.
+ARIA=""
+ARIA_ORIGIN=""
+ARIA_CA=""
+ARIA_TMP=""
+clean_aria() {
+  if [ -n "$ARIA_TMP" ]; then rm -rf -- "$ARIA_TMP"; ARIA_TMP=""; fi
+}
+select_aria() {
+  ARIA=""; ARIA_ORIGIN=""; ARIA_CA=""
+  case "$(uname -m)" in
+    aarch64|arm64)
+      bd=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+      if [ -f "$bd/aria2c-arm64" ] && [ ! -L "$bd/aria2c-arm64" ] &&
+         [ -f "$bd/aria2c-arm64.sha256" ] && [ ! -L "$bd/aria2c-arm64.sha256" ] && have sha256sum; then
+        for ca in /etc/ssl/certs/ca-certificates.crt /etc/ssl/cert.pem /etc/pki/tls/certs/ca-bundle.crt; do
+          if [ -s "$ca" ]; then ARIA_CA="--ca-certificate=$ca"; break; fi
+        done
+        if [ -n "$ARIA_CA" ]; then
+          for base in /tmp /dev/shm; do
+            ARIA_TMP=$(umask 077; mktemp -d "$base/r36s-rom-aria2.XXXXXXXX" 2>/dev/null) || continue
+            if cp -- "$bd/aria2c-arm64" "$ARIA_TMP/aria2c-arm64" &&
+               (cd "$ARIA_TMP" && sha256sum -c "$bd/aria2c-arm64.sha256" >/dev/null 2>&1) &&
+               chmod 700 "$ARIA_TMP/aria2c-arm64" &&
+               OPENSSL_CONF=/dev/null OPENSSL_MODULES=/nonexistent "$ARIA_TMP/aria2c-arm64" --version >/dev/null 2>&1; then
+              ARIA="$ARIA_TMP/aria2c-arm64"; ARIA_ORIGIN="bundled"; return 0
+            fi
+            clean_aria
+          done
+        fi
+      fi ;;
+  esac
+  ARIA_CA=""
+  if have aria2c && aria2c --version >/dev/null 2>&1; then ARIA=aria2c; ARIA_ORIGIN=system; return 0; fi
   return 1
 }
+trap clean_aria 0
+if [ "$MODE" = "aria2-status" ]; then
+  if select_aria; then printf '%s\n' "$ARIA_ORIGIN"; exit 0; fi
+  printf 'unavailable\n'; exit 1
+fi
+
+# HTTPS requests never fall back to HTTP or bypass TLS verification.
+# Legacy explicit HTTP catalog entries remain supported; no implicit downgrade.
+case "$URL" in
+  https://*) PROTO='=https' ;;
+  http://*) PROTO='=http,https' ;;
+  *) PROTO='=https' ;;
+esac
+# Old wget versions cannot reliably constrain redirect protocols; fail closed
+# instead of following unverified redirects when curl is absent.
+wget_safe() { wget --no-config --max-redirect=0 "$@"; }
 
 if [ "$MODE" = "head" ]; then
   if have curl; then
-    OUT=$(curl -sIL --max-time 20 -A "$UA" "$URL" 2>/dev/null)
-    RC=$?
-    if is_tls_error "$RC"; then OUT=$(curl -sIL -k --max-time 20 -A "$UA" "$URL" 2>/dev/null); fi
-    echo "$OUT" | tr -d '\r' | grep -i '^content-length:' | tail -n 1 | awk '{print $2}'
+    OUT=$(curl -q --proto "$PROTO" --proto-redir '=https' -fsIL --max-time 20 -A "$UA" -- "$URL" 2>/dev/null) || exit $?
+    # Use only the final HTTP response, not Content-Length from a redirect.
+    printf '%s\n' "$OUT" | tr -d '\r' | awk 'tolower($1) ~ /^http\// {n=""} tolower($1)=="content-length:" {n=$2} END {if(n!="")print n}'
   elif have wget; then
-    wget --spider -S --no-check-certificate -T 20 -U "$UA" "$URL" 2>&1 | tr -d '\r' \
-      | grep -i 'content-length:' | tail -n 1 | awk '{print $2}'
+    OUT=$(wget_safe --spider -S -T 20 -U "$UA" -- "$URL" 2>&1) || exit $?
+    printf '%s\n' "$OUT" | tr -d '\r' | grep -i 'content-length:' | tail -n 1 | awk '{print $2}'
   fi
   exit 0
 fi
 
 if [ "$MODE" = "part" ]; then
   OUTFILE="$3"
-  BYTES="${4:-262144}"
+  BYTES="$4"
+  [ -n "$BYTES" ] || BYTES=262144
+  case "$BYTES" in ""|*[!0-9]*) exit 2 ;; esac
+  [ "$BYTES" -gt 0 ] && [ "$BYTES" -le 4194304 ] || exit 2
   LAST=$((BYTES - 1))
   rm -f "$OUTFILE"
   if have curl; then
-    curl -L -s --connect-timeout 20 --max-time 40 -r "0-$LAST" -A "$UA" "$URL" 2>/dev/null | head -c "$BYTES" > "$OUTFILE"
-    if [ ! -s "$OUTFILE" ]; then
-      curl -L -s -k --connect-timeout 20 --max-time 40 -r "0-$LAST" -A "$UA" "$URL" 2>/dev/null | head -c "$BYTES" > "$OUTFILE"
-    fi
-  elif have wget; then
-    wget -q -O - --no-check-certificate -T 30 -U "$UA" "$URL" 2>/dev/null | head -c "$BYTES" > "$OUTFILE"
+    curl -q --proto "$PROTO" --proto-redir '=https' -fLsS --connect-timeout 20 --max-time 40 --max-filesize "$BYTES" -r "0-$LAST" -A "$UA" -o "$OUTFILE" -- "$URL" || { rc=$?; rm -f "$OUTFILE"; exit "$rc"; }
+  else
+    exit 127
   fi
   [ -s "$OUTFILE" ] && exit 0
   exit 1
@@ -79,6 +132,11 @@ OUTFILE="$3"
 PIDFILE="$4"
 RCFILE="$5"
 MAXT="${6:-0}"
+# Optional catalog byte count, only passed when server reports no length.
+HINT="${8:-0}"
+case "$HINT" in ""|*[!0-9]*) HINT=0 ;; esac
+[ "${#HINT}" -le 15 ] || HINT=0
+LAST_SHORT=0
 
 rm -f "$RCFILE"
 mkdir -p "$(dirname "$OUTFILE")" 2>/dev/null
@@ -95,19 +153,16 @@ printf '%s\n' "$$" > "$PIDFILE.owner" || exit 23
 [ ! -e "$RCFILE.cancel" ] || cancel
 
 run_dl() {
-  # $1 = extra flags (ex.: -k). Roda em segundo plano e espera, para que o PID
+  # Roda em segundo plano e espera, para que o PID
   # gravado seja o do curl/wget (assim o cancelamento interrompe de verdade).
   if have curl; then
     if [ "$MAXT" -gt 0 ] 2>/dev/null; then MT="--max-time $MAXT"; else MT=""; fi
     if [ -s "$OUTFILE" ]; then RESUME="-C -"; else RESUME=""; fi
     # shellcheck disable=SC2086
-    curl -q -L -f -s -S --connect-timeout 20 --speed-limit 1 --speed-time 60 $MT $RESUME $1 \
-      -A "$UA" -o "$OUTFILE" "$URL" &
+    curl -q --proto "$PROTO" --proto-redir '=https' -L -f -s -S --connect-timeout 20 --speed-limit 1 --speed-time 60 $MT $RESUME \
+      -A "$UA" -o "$OUTFILE" -- "$URL" &
   elif have wget; then
-    W=""
-    [ -n "$1" ] && W="--no-check-certificate"
-    # shellcheck disable=SC2086
-    wget -q -c -t 1 -T 30 $W -U "$UA" -O "$OUTFILE" "$URL" &
+    wget --no-config --max-redirect=0 -q -c -t 1 -T 30 -U "$UA" -O "$OUTFILE" -- "$URL" &
   else
     finish 127
     exit 127
@@ -132,7 +187,7 @@ case "$CONNECTIONS" in 2|4) ;; *) CONNECTIONS=1 ;; esac
 ARIA=""
 if [ "$CONNECTIONS" -gt 1 ] && [ ! -e "$OUTFILE" ]; then
   case "$URL" in
-    https://*) if have aria2c && aria2c --version >/dev/null 2>&1; then ARIA=aria2c; fi ;;
+    https://*) select_aria || : ;;
   esac
 fi
 if [ -n "$ARIA" ]; then
@@ -140,7 +195,15 @@ if [ -n "$ARIA" ]; then
   AMARK="$RCFILE.aria2"
   if mkdir "$ADIR" && printf '1\n' > "$AMARK"; then
     [ ! -e "$RCFILE.cancel" ] || cancel
-    "$ARIA" --no-conf=true --enable-rpc=false --follow-torrent=false --follow-metalink=false \
+    # Bundled build has BitTorrent/Metalink compiled out; those flags are
+    # recognized only on full system builds.
+    ARIA_EXTRA=""
+    if [ "$ARIA_ORIGIN" = system ]; then ARIA_EXTRA="--follow-torrent=false --follow-metalink=false"; fi
+    # Apply bundled OpenSSL settings only inside the child process.
+    if [ "$ARIA_ORIGIN" = bundled ]; then
+      ARIA_ENV="OPENSSL_CONF=/dev/null OPENSSL_MODULES=/nonexistent"
+    else ARIA_ENV=""; fi
+    env $ARIA_ENV "$ARIA" $ARIA_CA $ARIA_EXTRA --no-conf=true --enable-rpc=false \
       --check-certificate=true --no-netrc=true --file-allocation=none --enable-mmap=false \
       --auto-file-renaming=false --allow-overwrite=false --continue=false \
       --max-concurrent-downloads=1 --max-connection-per-server="$CONNECTIONS" --split="$CONNECTIONS" \
@@ -181,21 +244,31 @@ if [ -n "$ARIA" ]; then
 fi
 
 ATTEMPT=0
-FLAGS=""
 RC=1
 while [ $ATTEMPT -lt 4 ]; do
   [ ! -e "$RCFILE.cancel" ] || cancel
   ATTEMPT=$((ATTEMPT + 1))
-  run_dl "$FLAGS"
+  run_dl
   RC=$?
-  [ $RC -eq 0 ] && break
+  if [ "$RC" -eq 0 ]; then
+    if [ "$HINT" -gt 0 ] 2>/dev/null && [ -f "$OUTFILE" ]; then
+      NOW=$(wc -c < "$OUTFILE" 2>/dev/null)
+      if [ "$NOW" -lt "$((HINT - HINT / 20))" ] 2>/dev/null; then
+        if [ "$NOW" -gt "$LAST_SHORT" ] && [ "$ATTEMPT" -lt 4 ]; then
+          LAST_SHORT="$NOW"
+          echo "[fetch] short response without server size; trying resume" >&2
+          continue
+        fi
+        echo "[fetch] incomplete response after resume attempts" >&2
+        RC=18
+      fi
+    fi
+    break
+  fi
   # cancelado (SIGTERM/SIGKILL)
   if [ $RC -eq 143 ] || [ $RC -eq 137 ] || [ $RC -eq 130 ]; then break; fi
-  if is_tls_error "$RC" && [ -z "$FLAGS" ]; then
-    echo "[fetch] erro TLS ($RC); tentando novamente sem verificar certificado" >&2
-    FLAGS="-k"
-    continue
-  fi
+  # Certificate failures are final; never retry with insecure TLS.
+  case "$RC" in 35|51|53|54|58|59|60|77|83|90|91) break ;; esac
   # 33 = servidor nao aceita retomar: recomeca do zero
   if [ $RC -eq 33 ]; then rm -f "$OUTFILE"; continue; fi
   # quedas de conexao/tempo esgotado: tenta retomar

@@ -92,7 +92,8 @@ end
 function S:draw()
   G.header(L("BIOS do Sistema"), L("Menu principal"))
   -- acoes
-  local lx, lw, rh = 12, 300, 62
+  local extra=math.max(0,T.H-480)
+  local lx, lw, rh = 12, 300, 62+math.floor(extra/#ITEMS)
   local gb = T.f.bodyb:getHeight() - T.base_font(T.f.bodyb):getHeight()
   for i, it in ipairs(ITEMS) do
     local y = 50 + (i - 1) * rh
@@ -105,7 +106,7 @@ function S:draw()
     G.text_fit(fs, sub, lx + 14, y + sy + math.max(0, gb - 2), lw - 28, sc)
   end
   -- painel da direita
-  local px, py, pw, ph = 322, 50, T.W - 334, 366
+  local px, py, pw, ph = 322, 50, T.W - 334, 366+extra
   G.panel(px, py, pw, ph, { bg = T.c.bg1 })
   G.rect(px, py, pw, 4, T.c.yellow, 2)
   local y = py + 14
@@ -117,7 +118,7 @@ function S:draw()
     G.text_fit(T.f.small, L("Origem: ") .. I18N.tr(self.dir.source or "?"), px + 14, y, pw - 28, T.c.faint)
     y = y + G.step(T.f.small, 16)
   else
-    local f, ls, lh = G.fit_lines(T.f.small, L("Não foi encontrada: o RetroArch do console não informa a pasta e /roms/bios não existe. Nada será instalado."), pw - 28, 48)
+    local f, ls, lh = G.fit_lines(T.f.small, L("BIOS não localizada. RetroArch não indica a pasta e /roms/bios não existe. Nada será instalado."), pw - 28, 78, true)
     for _, l in ipairs(ls) do G.text(f, l, px + 14, y, T.c.red); y = y + lh end
   end
   y = y + 6
@@ -190,7 +191,7 @@ function S:ask_download()
     local lines = {
       I18N.tr(L("Arquivo: ")) .. tostring(info.name),
       I18N.tr(L("Tamanho: ")) .. (info.size and U.format_bytes(info.size) or I18N.tr(L("não informado pela fonte"))),
-      info.md5 and I18N.tr(L("A fonte informa o MD5: o arquivo será conferido depois do download.")) or I18N.tr(L("A fonte não informa um hash: só o tamanho e o formato serão conferidos.")),
+      info.md5 and I18N.tr(L("A fonte informa o MD5: o arquivo será conferido depois do download.")) or I18N.tr(L("A fonte não informa um hash: o tamanho, o formato e a integridade do pacote serão conferidos.")),
     }
     if self.pkg then lines[#lines + 1] = I18N.tr(L("Já existe um pacote baixado. Baixar de novo substitui o arquivo anterior.")) end
     lines[#lines + 1] = I18N.tr(L("O download vai para a Central de Downloads. Nada é instalado sem a sua confirmação."))

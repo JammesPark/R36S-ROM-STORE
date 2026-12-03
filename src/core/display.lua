@@ -1,8 +1,8 @@
 -- Ajusta a STORE ao painel real, mesmo quando SDL2/KMSDRM apresenta
 -- framebuffer 640x480 que o firmware estica para um painel 720x720.
--- Renderiza sempre o layout logico 640x480, sem alterar o modo do sistema.
+-- Layout logico adaptativo para paineis quadrados; sem alterar o modo do sistema.
 local M = {
-  logical_w = 640, logical_h = 480,
+  logical_w = 640, logical_h = 480, layout = "classic",
   width = 640, height = 480, -- superficie SDL em coordenadas LÖVE
   physical_w = 640, physical_h = 480, -- painel (Linux framebuffer/DRM)
   scale = 1, scale_x = 1, scale_y = 1,
@@ -88,6 +88,14 @@ function M.probe_physical(read, list)
   return nil
 end
 
+-- Only square panels get a new logical layout. Keep the proven 4:3
+-- viewport for all other ratios, including rotated/widescreen firmware.
+function M.layout_for(w,h)
+  if valid(w,h) and math.abs(w/h-1)<=0.04 then
+    return 640,math.floor(640*h/w+0.5),"square"
+  end
+  return 640,480,"classic"
+end
 function M.fit(w,h,lw,lh)
   lw,lh=lw or M.logical_w,lh or M.logical_h
   if not valid(w,h) or not valid(lw,lh) then w,h,lw,lh=640,480,640,480 end
@@ -136,13 +144,15 @@ function M.detect(graphics,window,resize_w,resize_h,read,list)
       rotated=true
     end
   end
-  local changed=(native_w~=M.native_w or native_h~=M.native_h or rotated~=M.rotated or w~=M.width or h~=M.height or pw~=M.physical_w
+  local lw,lh,layout=M.layout_for(pw,ph)
+  local changed=(lw~=M.logical_w or lh~=M.logical_h or native_w~=M.native_w or native_h~=M.native_h or rotated~=M.rotated or w~=M.width or h~=M.height or pw~=M.physical_w
     or ph~=M.physical_h or source~=M.source or p_source~=M.physical_source)
   M.native_w,M.native_h,M.rotated=native_w,native_h,rotated
   M.width,M.height,M.source=w,h,source
   M.physical_w,M.physical_h,M.physical_source=pw,ph,p_source
   M.detected = source~="fallback" or p_source~="fallback"
-  M.scale,M.physical_x,M.physical_y=M.fit(pw,ph)
+  M.logical_w,M.logical_h,M.layout=lw,lh,layout
+  M.scale,M.physical_x,M.physical_y=M.fit(pw,ph,lw,lh)
   M.scale_x=M.scale*w/pw
   M.scale_y=M.scale*h/ph
   M.x=M.physical_x*w/pw

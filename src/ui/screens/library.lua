@@ -16,7 +16,7 @@ local function njogos(n) return string.format(I18N.tr(n == 1 and L("%d jogo") or
 
 local COLS, CW, CH, GAP = 3, 196, 88, 10
 local X0, Y0 = 16, 52
-local VIS_ROWS = 4
+local function visible_rows() return 4+math.floor(math.max(0,(T.H or 480)-480)/(CH+GAP)) end
 
 function S:enter(p)
   self.sel, self.top = 1, 0
@@ -122,10 +122,10 @@ function S:draw()
   end
   local row = math.floor((self.sel - 1) / COLS)
   if row < self.top then self.top = row end
-  if row >= self.top + VIS_ROWS then self.top = row - VIS_ROWS + 1 end
+  if row >= self.top + visible_rows() then self.top = row - visible_rows() + 1 end
   for i, it in ipairs(self.items) do
     local r = math.floor((i - 1) / COLS) - self.top
-    if r >= 0 and r < VIS_ROWS then
+    if r >= 0 and r < visible_rows() then
       local c = (i - 1) % COLS
       local x, y = X0 + c * (CW + GAP), Y0 + r * (CH + GAP)
       local on = i == self.sel
@@ -133,7 +133,7 @@ function S:draw()
       G.frame(x, y, CW, CH, on and T.c.accent or T.c.line, 8, on and 2 or 1)
       local title, sub, count, icon
       if it.special == "recent" then
-        title, sub, count, icon = it.label, L("Últimos jogos abertos pelo hub"), it.count, "set_clock"
+        title, sub, count, icon = it.label, L("Últimos jogos abertos pela loja"), it.count, "set_clock"
       elseif it.special == "favs" then
         title, sub, count, icon = it.label, L("Jogos marcados com SELECT"), it.count, "set_favorites"
       else
@@ -153,7 +153,7 @@ function S:draw()
     end
   end
   local rows = math.ceil(#self.items / COLS)
-  if rows > VIS_ROWS then
+  if rows > visible_rows() then
     G.text(T.f.small, self.sel .. "/" .. #self.items, T.W - 80, T.H - 46, T.c.faint, "right", 64)
   end
   local hs = { { "dpad", L("Navegar") }, { "a", L("Abrir") } }
@@ -270,8 +270,8 @@ function S:action(act)
   elseif act == "right" then self.sel = math.min(n, self.sel + 1)
   elseif act == "up" then self.sel = math.max(1, self.sel - COLS)
   elseif act == "down" then self.sel = math.min(n, self.sel + COLS)
-  elseif act == "l1" then self.sel = math.max(1, self.sel - COLS * VIS_ROWS)
-  elseif act == "r1" then self.sel = math.min(n, self.sel + COLS * VIS_ROWS)
+  elseif act == "l1" then self.sel = math.max(1, self.sel - COLS * visible_rows())
+  elseif act == "r1" then self.sel = math.min(n, self.sel + COLS * visible_rows())
   elseif act == "x" then
     local it = self.items[self.sel]
     if it.sys and #it.sys.emulators > 0 then S.choose_emulator(it.sys, nil) end

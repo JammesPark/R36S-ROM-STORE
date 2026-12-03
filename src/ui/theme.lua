@@ -181,6 +181,9 @@ function T.load()
   local function f(path, size)
     local font = love.graphics.newFont(path, size)
     font:setFilter("nearest", "nearest")
+    local ok,fallback=pcall(love.graphics.newFont,CYRB,size)
+    if ok and fallback then fallback:setFilter("linear","linear");font:setFallbacks(fallback) end
+    hook_i18n(font)
     return font
   end
   T.f = {

@@ -11,37 +11,37 @@ local RomStorage = require("core.romstorage")
 local I = { job = nil, seq = 0 }
 
 local ERRORS = {
-  no_ports_dir = L("A pasta de ports não foi encontrada: %s"),
-  no_write = L("Sem permissão para gravar em: %s"),
-  no_unzip = L("O comando 'unzip' não está disponível no sistema."),
-  no_curl = L("Nem 'curl' nem 'wget' estão disponíveis no sistema."),
-  no_space = L("Espaço insuficiente no cartão."),
-  http_error = L("O servidor recusou o download (link inválido ou removido)."),
-  net_error = L("Falha de conexão durante o download. Verifique o Wi-Fi e tente de novo."),
-  empty_file = L("O download terminou, mas o arquivo veio vazio."),
-  not_zip = L("O arquivo baixado não é um pacote válido (ZIP, RAR, 7z ou TAR)."),
-  no_extractor = L("Não há extrator de %s disponível no console."),
-  encrypted = L("Nenhuma senha salva abriu o arquivo compactado. Digite a senha no teclado do console."),
-  incomplete_parts = L("Arquivo dividido incompleto ou primeira parte ausente: %s"),
-  no_memory = L("Memória insuficiente para extrair este arquivo no console."),
-  size_mismatch = L("Download incompleto: o tamanho do arquivo não confere."),
-  checksum = L("Arquivo corrompido: a verificação (checksum) falhou."),
-  bad_zip = L("O arquivo compactado está corrompido e não pôde ser extraído."),
-  unsafe_zip = L("O pacote contém caminhos inseguros e foi recusado."),
-  empty_pkg = L("O pacote não contém arquivos de port."),
-  no_script = L("Pacote inválido: nenhum script .sh na raiz do port."),
-  install_failed = L("Falha ao copiar para a pasta de ports: %s"),
-  no_url = L("Este port ainda não tem link de download cadastrado."),
-  busy = L("Já existe uma instalação em andamento."),
-  no_python = L("Python 3 não encontrado: necessário para instalar ROMs com segurança."),
-  unsupported_rom = L("Arquivo de ROM incompatível com o sistema: %s"),
-  invalid_system = L("Sistema ou destino de ROM inválido: %s"),
-  exists = L("Arquivo ou jogo já existe no destino: %s. Nenhum arquivo foi substituído."),
-  internal = L("Erro interno durante a instalação."),
+  no_ports_dir = "A pasta de ports não foi encontrada: %s",
+  no_write = "Sem permissão para gravar em: %s",
+  no_unzip = "O comando 'unzip' não está disponível no sistema.",
+  no_curl = "Nem 'curl' nem 'wget' estão disponíveis no sistema.",
+  no_space = "Espaço insuficiente no cartão.",
+  http_error = "O servidor recusou o download (link inválido ou removido).",
+  net_error = "Falha de conexão durante o download. Verifique o Wi-Fi e tente de novo.",
+  empty_file = "O download terminou, mas o arquivo veio vazio.",
+  not_zip = "O arquivo baixado não é um pacote válido (ZIP, RAR, 7z ou TAR).",
+  no_extractor = "Não há extrator de %s disponível no console.",
+  encrypted = "Nenhuma senha salva abriu o arquivo compactado. Digite a senha no teclado do console.",
+  incomplete_parts = "Arquivo dividido incompleto ou primeira parte ausente: %s",
+  no_memory = "Memória insuficiente para extrair este arquivo no console.",
+  size_mismatch = "Download incompleto: o tamanho do arquivo não confere.",
+  checksum = "Arquivo corrompido: a verificação (checksum) falhou.",
+  bad_zip = "O arquivo compactado está corrompido e não pôde ser extraído.",
+  unsafe_zip = "O pacote contém caminhos inseguros e foi recusado.",
+  empty_pkg = "O pacote não contém arquivos de port.",
+  no_script = "Pacote inválido: nenhum script .sh na raiz do port.",
+  install_failed = "Falha ao copiar para a pasta de ports: %s",
+  no_url = "Este port ainda não tem link de download cadastrado.",
+  busy = "Já existe uma instalação em andamento.",
+  no_python = "Python 3 não encontrado: necessário para instalar ROMs com segurança.",
+  unsupported_rom = "Arquivo de ROM incompatível com o sistema: %s",
+  invalid_system = "Sistema ou destino de ROM inválido: %s",
+  exists = "Arquivo ou jogo já existe no destino: %s. Nenhum arquivo foi substituído.",
+  internal = "Erro interno durante a instalação.",
 }
 
 function I.error_text(code, detail)
-  local msg = ERRORS[code] and require("lib.i18n").tr(ERRORS[code]) or (L("Erro: ") .. tostring(code))
+  local msg = ERRORS[code] and L(ERRORS[code]) or (L("Erro: ") .. tostring(code))
   if msg:find("%%s") then msg = msg:format(detail or "") end
   if code == "no_space" and detail and detail:match("^%d+|%d+$") then
     local need, have = detail:match("^(%d+)|(%d+)$")
@@ -52,7 +52,7 @@ function I.error_text(code, detail)
   elseif (code == "not_zip" or code == "bad_zip" or code == "net_error" or code == "http_error" or code == "internal"
       or code == "unsupported_rom" or code == "invalid_system" or code == "exists" or code == "install_failed")
       and detail and detail ~= "" then
-    msg = msg .. "\n(" .. U.safe_utf8(detail):sub(1, 90) .. ")"
+    msg = msg .. "\n(" .. U.safe_utf8(U.safe_utf8(require("lib.i18n").tr(detail)):sub(1, 90)) .. ")"
   end
   return msg
 end
@@ -62,9 +62,9 @@ function I.busy() return I.job ~= nil and not I.job.finished end
 --- Inicia a instalacao de um port. Devolve false, erro se nao puder.
 function I.start(p, opts)
   opts = opts or {}
-  if I.busy() then return false, ERRORS.busy end
+  if I.busy() then return false, L(ERRORS.busy) end
   if not opts.local_file and (not p.download_url or not p.download_url:match("^https?://")) then
-    return false, ERRORS.no_url
+    return false, L(ERRORS.no_url)
   end
   -- Catalog ROMs must never enter the generic Ports installer, including
   -- old queue entries or callers supplying a destination manually.
@@ -77,14 +77,14 @@ function I.start(p, opts)
     local allowed,reason=require("core.rom_compat").allowed(opts.rom_system)
     if not allowed then return false,reason end
     if opts.rom_system ~= p.category_id or p.section ~= "games" then
-      return false, ERRORS.invalid_system
+      return false, I.error_text("invalid_system",opts.rom_system or "")
     end
     local valid, details = RomStorage.validate(dest_dir, opts.rom_system)
     if not valid then return false, details end
     rom_root=details.root
     rom_tmp=RomStorage.tmp_dir(dest_dir,opts.rom_system)
-    if not rom_tmp then return false,ERRORS.invalid_system end
-    if not RomStorage.filename(p) then return false, ERRORS.unsupported_rom end
+    if not rom_tmp then return false,I.error_text("invalid_system",opts.rom_system or "") end
+    if not RomStorage.filename(p) then return false, I.error_text("unsupported_rom",p.name or "") end
   elseif (opts.mode or "port") ~= "extract" then
     local valid, details = PortStorage.validate(dest_dir)
     if not valid then return false, details end
@@ -93,7 +93,7 @@ function I.start(p, opts)
   local parts
   if opts.local_file then
     local first, found = AR.validate_parts(opts.local_file)
-    if not first then return false, ERRORS.incomplete_parts .. ": " .. tostring(found or "") end
+    if not first then return false, I.error_text("incomplete_parts",tostring(found or "")) end
     parts = found
     if first ~= opts.local_file then
       opts.local_file = first
@@ -203,6 +203,7 @@ function I.update()
       j.finished, j.result = true, "error"
       j.error = I.error_text(m.code, m.detail)
       j.error_code = m.code
+      j.error_detail = m.detail
       if m.code == "encrypted" and j.opts and j.opts.password then
         j.error = L("Senha incorreta.")
       end

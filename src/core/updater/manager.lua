@@ -15,6 +15,13 @@ local Folder = require("core.updater.folder")
 local M = { job = nil, tools_cache = nil, restart_needed = nil, boot_notes = nil }
 local NOTES_FILE = "update_notes.json"
 
+-- Resident restart function: no require or archive reads after game.love swap.
+function M.restart_app()
+  os.execute("mkdir -p "..U.shq(C.APP_DIR.."/conf").." 2>/dev/null")
+  if U.write_file(C.APP_DIR.."/conf/.restart_app","1\n") then App.quit(true)
+  else App.toast(L("Não foi possível reiniciar o app."),"error") end
+end
+
 --- a atualizacao trouxe texto do que mudou/foi corrigido?
 function M.has_notes(n)
   return n ~= nil and ((n.description and tostring(n.description):find("%S"))

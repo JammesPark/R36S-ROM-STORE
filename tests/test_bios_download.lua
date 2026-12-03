@@ -1,0 +1,15 @@
+package.path="src/?.lua;src/?/init.lua;"..package.path
+local M=require("core.bios_download")
+local function state()return {start=0,changed=0,bytes=0} end
+local s=state()
+assert(M.observe(s,1,534,nil,534)==nil)
+assert(M.observe(s,15,534,nil,534)==nil)
+assert(M.observe(s,16,534,nil,534)=="missing")
+s=state();assert(M.observe(s,120,0,nil,534)=="timeout")
+s=state();assert(M.observe(s,2,535,nil,534)=="oversize")
+s=state();assert(M.observe(s,2,534,0,534)=="exit")
+s=state();assert(M.observe(s,2,534,22,534)=="exit")
+assert(M.status("0\n")==0 and M.status("")==nil and M.status("oops 0")==nil)
+local I=require("lib.i18n")
+assert(I.upper("привет ё")=="ПРИВЕТ Ё")
+print("PASS BIOS completion deadlines and standalone Cyrillic mapping")

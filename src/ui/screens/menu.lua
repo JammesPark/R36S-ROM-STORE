@@ -25,7 +25,7 @@ end
 
 
 local ITEMS = require("ui.menu_entries").items()
-local MENU_VISIBLE = 8
+local function menu_visible() return 8+math.floor(math.max(0,(T.H or 480)-480)/44) end
 
 -- Vitrine EM DESTAQUE: so itens marcados no catalogo ("featured": true),
 -- jogos e utilitarios na mesma sequencia, na ordem do catalogo (ou pela
@@ -202,10 +202,10 @@ function S:draw()
   -- A lista principal agora oferece os sete acessos da antiga Central.
   -- Mantem a geometria de cada linha e rola a coluna sem invadir o rodape.
   local y0, step = 98, 44
-  local scroll = math.min(math.max(0, self.menu_scroll or 0), math.max(0,#ITEMS-MENU_VISIBLE))
+  local scroll = math.min(math.max(0, self.menu_scroll or 0), math.max(0,#ITEMS-menu_visible()))
   self.menu_scroll = scroll
-  G.clip(14,y0,314,MENU_VISIBLE*step)
-  for i = scroll+1, math.min(#ITEMS,scroll+MENU_VISIBLE) do
+  G.clip(14,y0,314,menu_visible()*step)
+  for i = scroll+1, math.min(#ITEMS,scroll+menu_visible()) do
     local it = ITEMS[i]
     local y = y0 + (i - scroll - 1) * step
     local on = i == self.sel
@@ -234,7 +234,7 @@ function S:draw()
   self:draw_update_notice(620 - T.f.bodyb:getWidth(clock) - 8 - T.f.small:getWidth(datestr) - 10, 284)
 
   -- coluna direita: destaque + status
-  local px, py, pw, ph = 340, 24, 280, 330
+  local px, py, pw, ph = 340, 24, 280, 330+math.max(0,(T.H or 480)-480)
   G.panel(px, py, pw, ph, { bg = T.c.bg1 })
   G.text(T.f.pix8, L("EM DESTAQUE"), px + 16, py + 14, T.c.yellow)
   self:draw_featured(px, py, pw, ph)
@@ -283,21 +283,22 @@ local function with_alpha(c, a) return { c[1], c[2], c[3], (c[4] or 1) * a } end
 -- L1 e R1 ficam FORA do cartao, na faixa de navegacao inferior.
 local function draw_item(p, px, py, pw, ox, a, glow)
   local slide_x, slide_y = px+10+ox, py+27
-  local slide_w, slide_h = pw-20, 274
+  local extra=math.max(0,(T.H or 480)-480)
+  local slide_w, slide_h = pw-20, 274+extra
   G.rect(slide_x,slide_y,slide_w,slide_h,T.c.bg0,8,a)
   -- Sem moldura na capa em destaque; ampliar para toda a area disponivel.
   local img=Covers.get(p)
-  local cw,ch=slide_w-8,230
+  local cw,ch=slide_w-8,230+extra
   local cx=slide_x+4
   local cy=slide_y+3
-  G.cover(img,p,cx,cy,cw,ch,Covers.is_loading(p),App.t,{borderless=true,stretch=true})
+  G.cover(img,p,cx,cy,cw,ch,Covers.is_loading(p),App.t,{borderless=true,stretch=extra==0})
   if a<1 then G.rect(cx,cy,cw,ch,T.c.bg0,0,1-a) end
   local tx=slide_x+10
-  G.text_fit(T.f.bodyb,p.name,tx,slide_y+237,slide_w-20,with_alpha(T.c.text,a))
+  G.text_fit(T.f.bodyb,p.name,tx,slide_y+237+extra,slide_w-20,with_alpha(T.c.text,a))
   local category=tostring(p.category or "")
   local size=tostring(p.size_label or "")
   local info=category..(size~="" and size~="?" and ("  •  "..size) or "")
-  G.text_fit(T.f.small,info,tx,slide_y+260,slide_w-20,with_alpha(T.c.dim,a))
+  G.text_fit(T.f.small,info,tx,slide_y+260+extra,slide_w-20,with_alpha(T.c.dim,a))
   return cx,cy,cw,ch
 end
 
@@ -533,8 +534,8 @@ local function exit_dialog()
     buttons = {
       { label = L("Sair"), sub = L("Fechar o R36S ROM STORE e voltar ao EmulationStation"), fn = App.quit },
       { label = L("Reiniciar lista"), sub = L("Use se instalou ports nesta sessão: reinicia o EmulationStation"), fn = App.request_es_restart },
-      { label = L("Reiniciar console"), sub = L("Fecha o hub e reinicia o R36S"), danger = true, fn = function() power_confirm("reboot") end },
-      { label = L("Desligar console"), sub = L("Fecha o hub e desliga o R36S"), danger = true, fn = function() power_confirm("poweroff") end },
+      { label = L("Reiniciar console"), sub = L("Fecha a loja e reinicia o R36S"), danger = true, fn = function() power_confirm("reboot") end },
+      { label = L("Desligar console"), sub = L("Fecha a loja e desliga o R36S"), danger = true, fn = function() power_confirm("poweroff") end },
       { label = L("Voltar") },
     },
   })
@@ -547,7 +548,7 @@ function S:action(act)
     if act == "up" then self.sel = (self.sel-2)%#ITEMS+1
     else self.sel = self.sel%#ITEMS+1 end
     if self.sel <= self.menu_scroll then self.menu_scroll = self.sel-1 end
-    if self.sel > self.menu_scroll+MENU_VISIBLE then self.menu_scroll = self.sel-MENU_VISIBLE end
+    if self.sel > self.menu_scroll+menu_visible() then self.menu_scroll = self.sel-menu_visible() end
   elseif act == "select" and require("core.updnotice").pending() then App.push("update")
   elseif act == "l1" then self:feat_go(-1, true)
   elseif act == "r1" then self:feat_go(1, true)

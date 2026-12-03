@@ -1,0 +1,8 @@
+local M=dofile("src/core/resource_monitor.lua")
+local a,p=M.parse("cpu 100 0 100 800 0 0 0 0\n","MemAvailable: 262144 kB","VmRSS: 32768 kB")
+assert(a.cpu==nil and a.rss_mb==32 and a.available_mb==256)
+local b,q=M.parse("cpu 120 0 120 860 0 0 0 0\n","MemAvailable: 131072 kB","VmRSS: 65536 kB",p)
+assert(b.cpu==40 and b.rss_mb==64 and b.available_mb==128)
+local c=M.parse("","","",q)
+assert(c.cpu==nil and c.rss_mb==nil)
+print("PASS resource sampling without external commands")

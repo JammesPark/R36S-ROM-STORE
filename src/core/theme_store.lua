@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- Loja de temas DA STORE (nao EmulationStation). Somente pacotes de dados.
 -- Catalogo remoto em cache; temas incluidos nunca sao substituidos.
 local C = require("config")
@@ -51,7 +52,7 @@ function M.refresh(cb)
   local url = Themes.catalog_url()
   if not url or not url:match("^https://") then
     M.state = "error"
-    if cb then cb(false, "Endereço HTTPS do catálogo não configurado") end
+    if cb then cb(false, L("Endereço HTTPS do catálogo não configurado")) end
     return
   end
   M.state = "loading"
@@ -65,7 +66,7 @@ function M.refresh(cb)
       if cb then cb(true) end
     else
       M.state = "error"
-      if cb then cb(false, why or "Catálogo remoto inválido") end
+      if cb then cb(false, why or L("Catálogo remoto inválido")) end
     end
   end, true)
 end
@@ -92,9 +93,9 @@ function M.status(item)
 end
 
 function M.install(item)
-  if M.job and not M.job.finished then return false, "Outro tema está sendo baixado" end
+  if M.job and not M.job.finished then return false, L("Outro tema está sendo baixado") end
   if not item or (M.status(item) ~= "available" and M.status(item) ~= "update") then
-    return false, "Tema já incluído ou instalado"
+    return false, L("Tema já incluído ou instalado")
   end
   love.filesystem.createDirectory(Themes.USER_DIR)
   local out, inn = "r36sbr_theme_out", "r36sbr_theme_in"
@@ -104,7 +105,7 @@ function M.install(item)
     total = item.size, error = nil, finished = false, status = "running",
     out = love.thread.getChannel(out), inn = love.thread.getChannel(inn) }
   M.job.thread = love.thread.newThread("threads/theme_store_thread.lua")
-  M.job.thread:start({ id=item.id, version=item.version, url=item.url,
+  M.job.thread:start({ lang=require("lib.i18n").lang, id=item.id, version=item.version, url=item.url,
     size=item.size, sha256=item.sha256, save_dir=love.filesystem.getSaveDirectory(),
     fetch_sh=C.FETCH_SH, out=out, inn=inn })
   return true
@@ -130,7 +131,7 @@ function M.update()
         -- Recarrega fundo, cores e arquivos do tema ativo sem reiniciar o Hub.
         Themes.apply(j.id,false)
       end
-      if App and App.toast then App.toast("Tema " .. j.name .. " instalado e pronto.", "ok") end
+      if App and App.toast then App.toast(string.format(L("Tema %s instalado e pronto."),j.name), "ok") end
     elseif m.t == "cancelled" then j.status, j.finished = "cancelled", true
     elseif m.t == "error" then
       j.status, j.finished, j.error = "error", true, m.msg
@@ -145,21 +146,21 @@ local ALLOWED = { ["theme.json"]=true, ["preview.png"]=true, ["logo_header.png"]
   ["background_v4.png"]=true, ["selected_tiles_v4.png"]=true }
 function M.remove(id)
   local th = Themes.by_id and Themes.by_id[id]
-  if not th or th.builtin then return false, "Tema incluso não pode ser removido" end
-  if id == Themes.current then return false, "Escolha outro tema antes de remover este" end
-  if type(id) ~= "string" or not id:match("^[%w_%-]+$") then return false, "ID inválido" end
+  if not th or th.builtin then return false, L("Tema incluso não pode ser removido") end
+  if id == Themes.current then return false, L("Escolha outro tema antes de remover este") end
+  if type(id) ~= "string" or not id:match("^[%w_%-]+$") then return false, L("ID inválido") end
   local dir = Themes.USER_DIR .. "/" .. id
-  if th.dir ~= dir then return false, "Pasta do tema não confere" end
+  if th.dir ~= dir then return false, L("Pasta do tema não confere") end
   local names = love.filesystem.getDirectoryItems(dir)
   for _, n in ipairs(names) do
     if not ALLOWED[n] or love.filesystem.getInfo(dir .. "/" .. n, "file") == nil then
-      return false, "Pasta contém arquivos desconhecidos; remoção cancelada"
+      return false, L("Pasta contém arquivos desconhecidos; remoção cancelada")
     end
   end
   for _, n in ipairs(names) do
-    if not love.filesystem.remove(dir .. "/" .. n) then return false, "Falha ao remover " .. n end
+    if not love.filesystem.remove(dir .. "/" .. n) then return false, L("Falha ao remover ") .. n end
   end
-  if not love.filesystem.remove(dir) then return false, "Pasta não pôde ser removida" end
+  if not love.filesystem.remove(dir) then return false, L("Pasta não pôde ser removida") end
   Themes.scan()
   return true
 end

@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- Pure catalog presentation rules, independent of UI and OS detection.
 local M={}
 function M.key(th)
@@ -47,7 +48,7 @@ function M.merge_extra(list,extra)
           download_url=g.download_url,folder=g.folder,compat={},res={},cover=(g.previews or {})[1] or "",
           preview=(g.previews or {})[1],previews=g.previews,src="themegallery",
           gallery_size=g.size_label,gallery_category=g.category,gallery_source=true,
-          description="ThemeGallery — "..g.category..". Compatibilidade não verificada."}
+          description="ThemeGallery — "..g.category..L(". Compatibilidade não verificada.")}
         list[#list+1]=th;keys[key]=th;ids[id]=true
       end
     end

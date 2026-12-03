@@ -188,55 +188,23 @@ end
 function ops.download()
   sh("mkdir -p " .. shq(job.pkg_dir))
   local dest = job.pkg_dir .. "/" .. job.name:gsub("/", "_")
-  local part = dest .. ".part"
-  os.remove(part)
   local need = (job.size or 0) + 16 * 1024 * 1024
   local free = free_space(job.pkg_dir)
   if job.size and free and free < need then fail("space", tostring(need)) end
-  reg_add(part, "part")
-  phase("download", job.size)
-  local rcf, pidf = A .. "/.dl.rc", A .. "/.dl.pid"
-  os.remove(rcf); os.remove(pidf)
-  sh("( sh " .. shq(job.fetch_sh) .. " get " .. shq(job.url) .. " " .. shq(part) .. " " .. shq(pidf) .. " "
-    .. shq(rcf) .. " 0 >/dev/null 2>&1 & )")
-  while true do
-    local rc = io.open(rcf, "r")
-    if rc then
-      local code = tonumber((rc:read("*a") or ""):match("%d+") or "1")
-      rc:close()
-      if code == 143 or code == 137 then os.remove(part); reg_remove(part); OUT:push({ t = "cancelled" }); error("__stop__", 0) end
-      if code ~= 0 then os.remove(part); reg_remove(part); fail("download", tostring(code)) end
-      break
-    end
-    if cancelled() then
-      local p = io.open(pidf, "r")
-      local pid = p and (p:read("*a") or ""):match("%d+")
-      if p then p:close() end
-      if pid then sh("kill " .. pid .. " 2>/dev/null") end
-      love.timer.sleep(0.3)
-      os.remove(part); reg_remove(part)
-      OUT:push({ t = "cancelled" })
-      error("__stop__", 0)
-    end
-    progress(fsize(part) or 0, job.size)
-    love.timer.sleep(0.25)
+  local DL=require("core.bios_download")
+  local ok,code,detail,got,md5=DL.run(job,dest,{
+    now=love.timer.getTime,sleep=love.timer.sleep,cancelled=cancelled,
+    phase=phase,progress=progress,register=reg_add,unregister=reg_remove,
+    hash=function(p) return hashes(p) end,
+    note=function(s) OUT:push({t="log",detail=s}) end,
+  })
+  if not ok then
+    if code=="cancelled" then OUT:push({t="cancelled"});error("__stop__",0) end
+    fail(code,detail)
   end
-  os.remove(rcf); os.remove(pidf)
-  local got = fsize(part) or 0
-  progress(got, job.size)
-  phase("verify")
-  local function bad(code, d) os.remove(part); reg_remove(part); fail(code, d) end
-  if got == 0 then bad("empty") end
-  if job.size and got ~= job.size then bad("size", got .. "/" .. job.size) end
-  if not Formats.detect_magic(part) then bad("format") end
-  local md5 = job.md5 and hashes(part) or nil
-  if job.md5 and md5 ~= job.md5 then bad("md5") end
-  -- pacote anterior com o mesmo nome: substituido (o registro continua o mesmo)
-  os.remove(dest)
-  if not os.rename(part, dest) then bad("save") end
-  reg_remove(part)
-  reg_add(dest, "package", { size = got, md5 = md5 })
-  OUT:push({ t = "done", path = dest, size = got, md5 = md5, checked = job.md5 ~= nil })
+  reg_remove(dest)
+  reg_add(dest,"package",{size=got,md5=md5})
+  OUT:push({t="done",path=dest,size=got,md5=md5,checked=job.md5~=nil})
 end
 
 -- ---------------------------------------------------------------------------
@@ -303,7 +271,10 @@ function ops.analyze()
   end
   phase("test")
   local tok, terr = Formats.test(tool, pkg)
-  if not tok then fail("integrity", terr) end
+  if not tok then
+    if fmt == "rar" and tostring(terr):lower():find("unsupported method",1,true) then fail("rar_codec",tostring(tool.name)) end
+    fail("integrity", terr)
+  end
   local free = free_space(A)
   if free and total > 0 and free < total + 32 * 1024 * 1024 then fail("space", tostring(total)) end
   -- pasta temporaria: registrada ANTES de criar (a limpeza a reconhece)

@@ -323,6 +323,7 @@ local MSG = {
   path = L("O pacote tem um caminho não permitido: "),
   link = L("O pacote contém links ou arquivos especiais, que não são permitidos: "),
   integrity = L("O pacote está danificado (falhou no teste de integridade)."),
+  rar_codec = L("O descompactador não suporta o método deste RAR. Não foi possível verificar a integridade. Ferramenta: "),
   extract = L("Falha ao extrair o pacote."),
   nothing = L("Nenhuma BIOS selecionada."),
   src_changed = L("Um arquivo extraído mudou depois da análise. Analise o pacote de novo: "),
@@ -416,12 +417,17 @@ function B.update()
         if #s >= 2 and s[#s][1] > s[1][1] then j.speed = (s[#s][2] - s[1][2]) / (s[#s][1] - s[1][1]) end
         j.eta = (j.total and j.speed and j.speed > 0) and (j.total - j.done) / j.speed or nil
       end
+    elseif m.t == "log" then U.log("BIOS download:",tostring(m.detail))
     elseif m.t == "done" then j.result = m; finish("done"); return
     elseif m.t == "error" then j.error_code, j.detail = m.code, m.detail; finish("error"); return
     elseif m.t == "cancelled" then finish("cancelled"); return
     end
     m = B.out_ch:pop()
   end
+  if not B.thread:isRunning() then
+    j.dead_frames=(j.dead_frames or 0)+1
+    if j.dead_frames>=2 then j.error_code="internal";finish("error");return end
+  else j.dead_frames=0 end
   if j.dl then
     require("core.downloads").ext_progress(j.dl, j.phase == "verify" and "verify" or "download", j.done, j.total,
       j.phase == "download" and j.speed or nil, j.phase == "download" and j.eta or nil)

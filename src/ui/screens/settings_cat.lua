@@ -13,7 +13,7 @@ local S = {}
 
 local P=require("ui.side_panel")
 local X,W=P.DX,P.DW
-local LIST_Y,ROW_H,GAP,VISIBLE=P.LIST_Y,P.ROW_H,P.GAP,P.VISIBLE
+local LIST_Y,ROW_H,GAP=P.LIST_Y,P.ROW_H,P.GAP
 
 local function txt(v, scr)
   if type(v) == "function" then return v(scr) end
@@ -87,6 +87,8 @@ local function slider(xr, y, v, minv, dim, c)
 end
 
 function S:draw()
+  P.reflow()
+  local VISIBLE=P.VISIBLE
   local cat = self.cat
   G.header(L("Configurações"))
   self.sidebar_top=require("ui.screens.settings").sidebar(self.cat_index,self.sidebar_top,false)
@@ -156,8 +158,11 @@ function S:draw()
       Icons.draw(r.icon, lx, cy - 1, on and ccol or T.c.dim, 1)
       lx = lx + 32
     end
-    G.text_fit(T.f.bodyb, txt(r.label, self), lx, cy + 2, math.max(25,left - lx - 8),
-      dim and T.c.faint or (on and T.c.text or T.c.dim))
+    local lf,ll,lh=G.fit_lines(T.f.bodyb,txt(r.label,self),math.max(25,left-lx-8),ROW_H-8,true)
+    local ly=y+math.floor((ROW_H-#ll*lh)/2)
+    for n,line in ipairs(ll) do
+      G.text(lf,line,lx,ly+(n-1)*lh,dim and T.c.faint or (on and T.c.text or T.c.dim))
+    end
     y = y + ROW_H + GAP
   end
 

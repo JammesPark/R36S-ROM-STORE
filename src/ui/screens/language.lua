@@ -50,7 +50,7 @@ end
 function S:draw()
   if not self.first then G.header(L("Idioma")) end
   local top = self.first and 60 or 70
-  G.text(T.f.pix16, "SELECT LANGUAGE", 0, top, T.c.accent, "center", T.W)
+  G.text(T.f.pix16, L("SELECIONE O IDIOMA"), 0, top, T.c.accent, "center", T.W)
   if not self.first then
     G.text(T.f.small, L("Escolha o idioma do R36S ROM STORE. A mudança vale na hora."), 0, top + 28, T.c.dim, "center", T.W)
   end

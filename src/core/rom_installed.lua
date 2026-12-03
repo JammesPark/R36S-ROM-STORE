@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- Registro persistente apenas de ROMs que esta loja instalou com sucesso.
 -- Os caminhos sao verificados antes de listar para evitar falsos "Instalados".
 local json=require("lib.json")
@@ -155,28 +156,28 @@ function M.remove(p)
   local data=records(true)
   local rec=id and data[tostring(id)]
   if type(rec)~="table" or not is_present(rec) then
-    return false,"Instalacao da ROM nao encontrada neste cartao. Nada foi apagado."
+    return false,L("Instalacao da ROM nao encontrada neste cartao. Nada foi apagado.")
   end
   local Storage=require("core.romstorage")
   local valid,info=Storage.validate(rec.dest_dir,rec.system)
-  if not valid then return false,"Destino inseguro ou indisponivel: "..tostring(info) end
+  if not valid then return false,L("Destino inseguro ou indisponivel: ")..tostring(info) end
   local files=rec.files
   -- Registro antigo: arquivo unico pode ser removido; nao deduzir o conteudo
   -- de pastas antigas sem inventario de arquivos da instalacao.
   if type(files)~="table" or #files==0 then
     files={}
     for _,entry in ipairs(rec.entries) do
-      if not safe_entry(entry) then return false,"Entrada invalida no registro." end
+      if not safe_entry(entry) then return false,L("Entrada invalida no registro.") end
       if U.is_dir(rec.dest_dir.."/"..entry) then
-        return false,"Instalacao antiga com varios arquivos sem inventario. Nenhum arquivo foi apagado."
+        return false,L("Instalacao antiga com varios arquivos sem inventario. Nenhum arquivo foi apagado.")
       end
       files[#files+1]=entry
     end
   end
-  if #files>30000 then return false,"Registro muito grande. Nada foi apagado." end
+  if #files>30000 then return false,L("Registro muito grande. Nada foi apagado.") end
   local seen,dirs={},{}
   for _,rel in ipairs(files) do
-    if not rel_ok(rel) or seen[rel] then return false,"Registro invalido. Nada foi apagado." end
+    if not rel_ok(rel) or seen[rel] then return false,L("Registro invalido. Nada foi apagado.") end
     seen[rel]=true
     local base=rec.dest_dir
     local walk=""
@@ -184,12 +185,12 @@ function M.remove(p)
       walk=walk.."/"..part
       local absolute=base..walk
       if U.exec_ok("test -L "..U.shq(absolute)) then
-        return false,"Link simbolico encontrado. Nada foi apagado: "..rel
+        return false,L("Link simbolico encontrado. Nada foi apagado: ")..rel
       end
     end
     local full=base.."/"..rel
     if not U.exec_ok("test -f "..U.shq(full)) then
-      return false,"Arquivo nao localizado ou nao e arquivo comum: "..rel
+      return false,L("Arquivo nao localizado ou nao e arquivo comum: ")..rel
     end
     local parent=rel:match("^(.*)/[^/]+$")
     while parent do
@@ -203,7 +204,7 @@ function M.remove(p)
       for _,e in ipairs(other.entries or {}) do
         for _,rel in ipairs(files) do
           if rel==e or rel:sub(1,#e+1)==e.."/" then
-            return false,"Arquivo compartilhado com outra ROM. Nada foi apagado."
+            return false,L("Arquivo compartilhado com outra ROM. Nada foi apagado.")
           end
         end
       end
@@ -212,7 +213,7 @@ function M.remove(p)
   -- Sem sobrescrita ou remocao recursiva: cada arquivo foi identificado acima.
   for _,rel in ipairs(files) do
     local ok,why=os.remove(rec.dest_dir.."/"..rel)
-    if not ok then return false,"Falha ao remover "..rel..": "..tostring(why) end
+    if not ok then return false,L("Falha ao remover ")..rel..": "..tostring(why) end
   end
   local dirs_sorted={}
   for d in pairs(dirs) do dirs_sorted[#dirs_sorted+1]=d end
@@ -221,7 +222,7 @@ function M.remove(p)
   data[tostring(id)]=nil
   local ok,saved=pcall(love.filesystem.write,FILE,json.encode(data))
   M.invalidate()
-  if not ok or not saved then return false,"Arquivos removidos, mas falhou a atualizacao do registro." end
+  if not ok or not saved then return false,L("Arquivos removidos, mas falhou a atualizacao do registro.") end
   return true,#files
 end
 

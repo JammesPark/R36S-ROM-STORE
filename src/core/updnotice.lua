@@ -35,6 +35,15 @@ local function run_check()
   end)
 end
 
+-- Reopen only a failed/skipped notification check after reconnect; never
+-- install an update automatically or reset an already displayed popup.
+function N.reconnect()
+  if not N.enabled() or N.phase ~= "done" or N.version then return end
+  local Update=require("core.update")
+  if Update.state=="checking" or Update.busy() or Update.state=="uptodate" then return end
+  N.phase,N.wait="waitnet",NET_WAIT
+end
+
 function N.update(dt)
   if N.phase ~= "waitnet" or not N.enabled() then return end
   local st = require("core.net").current()
@@ -82,7 +91,7 @@ end
 function N.text()
   local v = N.label or N.version or ""
   return L("Nova versão do R36S ROM STORE disponível: ") .. v
-    .. L("  •  Atualize agora: aperte SELECT ou vá em Configurações > Atualizações do hub > Atualização via rede.")
+    .. L("  •  Atualize agora: aperte SELECT ou vá em Configurações > Atualizações da loja > Atualização via rede.")
 end
 
 return N

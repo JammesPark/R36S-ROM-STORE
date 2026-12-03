@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- =============================================================================
 --  Fila de downloads pequenos (catalogo e capas) em uma thread separada
 -- =============================================================================
@@ -56,6 +57,16 @@ function F.get(kind, url, out, cb, priority)
   return id
 end
 
+local function record_tls(msg)
+  if not msg or (msg.kind~="own_catalog" and msg.kind~="ota_feed") then return end
+  local reason=tostring(msg.reason or "")
+  local state="unknown"
+  if msg.ok and msg.https then state="ok"
+  elseif reason:find("rc=60",1,true) or reason:find("rc=77",1,true) or reason:find("rc=51",1,true) or reason:find("rc=90",1,true) or reason:find("rc=83",1,true) or reason:find("rc=91",1,true) then state="certificate" end
+  F.tls=F.tls or {}
+  F.tls[msg.kind]={state=state,reason=reason,time=os.time()}
+end
+
 function F.update()
   local q = F.catalog
   if q.thread then
@@ -65,6 +76,8 @@ function F.update()
       local cb = q.cb
       q.cb, q.id = nil, nil
       if err then q.thread = nil end
+      record_tls(msg)
+      if msg then U.log("download", "own_catalog", msg.ok and "ok" or tostring(msg.reason), tostring(msg.secs or "?") .. " s") end
       if cb then
         F.pending = math.max(0, F.pending - 1)
         local ok, e = pcall(cb, msg and msg.ok or false, msg and msg.out, err or (msg and msg.reason))
@@ -78,7 +91,7 @@ function F.update()
     U.log("erro na thread de downloads:", err)
     F.thread = nil
     -- avisa todos os pendentes
-    for id, cb in pairs(F.handlers) do pcall(cb, false, nil, "erro interno") end
+    for id, cb in pairs(F.handlers) do pcall(cb, false, nil, L("erro interno")) end
     F.handlers = {}
     F.pending = F.catalog.cb and 1 or 0
     return
@@ -86,10 +99,12 @@ function F.update()
   local m = F.res:pop()
   while m do
     local cb = F.handlers[m.id]
+    record_tls(m)
+    if m.kind ~= "cover" and m.kind ~= "cover_all" then U.log("download", tostring(m.kind), m.ok and "ok" or tostring(m.reason), tostring(m.secs or "?") .. " s") end
     F.handlers[m.id] = nil
     F.pending = math.max(0, F.pending - 1)
     if cb then
-      local ok, e = pcall(cb, m.ok, m.out, m.reason)
+      local ok, e = pcall(cb, m.ok, m.out, m.reason and L(m.reason))
       if not ok then U.log("erro no retorno do download:", e) end
     end
     m = F.res:pop()

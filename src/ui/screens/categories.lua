@@ -13,7 +13,8 @@ local S = {}
 local Profiles=require("core.rom_profiles")
 local COLS, TW, TH, GAP, X0 = 3, 196, 50, 8, 15
 local HEADER_H = 26
-local VIEW_Y, VIEW_H = 48, 392   -- area rolavel (entre o cabecalho e o rodape)
+local VIEW_Y = 48
+local function view_h() return (T.H or 480)-88 end --   -- area rolavel (entre o cabecalho e o rodape)
 
 local COLOR = { games = T.c.accent, tools = T.c.green }
 
@@ -55,24 +56,24 @@ function S:follow()
   local sec_top, sec_bot = nil, 0
   for _, h in ipairs(self.heads) do if h.section.id == t.section then sec_top = h.y end end
   for _, o in ipairs(self.tiles) do if o.section == t.section then sec_bot = math.max(sec_bot, o.y + TH) end end
-  if sec_top and sec_bot - sec_top <= VIEW_H then
+  if sec_top and sec_bot - sec_top <= view_h() then
     -- a area inteira cabe: mostra ela toda
-    if sec_bot > self.scroll + VIEW_H then self.scroll = sec_bot - VIEW_H end
+    if sec_bot > self.scroll + view_h() then self.scroll = sec_bot - view_h() end
     if sec_top < self.scroll then self.scroll = sec_top end
   else
     local top = t.y
     for _, h in ipairs(self.heads) do if h.y + HEADER_H == t.y then top = h.y end end
     if top < self.scroll then self.scroll = top end
-    if t.y + TH > self.scroll + VIEW_H then self.scroll = t.y + TH - VIEW_H end
+    if t.y + TH > self.scroll + view_h() then self.scroll = t.y + TH - view_h() end
   end
-  self.scroll = U.clamp(self.scroll, 0, math.max(0, self.content_h - VIEW_H))
+  self.scroll = U.clamp(self.scroll, 0, math.max(0, self.content_h - view_h()))
 end
 
 function S:draw()
   local total = 0
   for _, c in ipairs(Catalog.categories) do if c.section == "games" and c.count > 0 then total = total + 1 end end
   G.header(L("Sistemas de ROMs"), string.format("%d/%d",#self.tiles,total) .. " · " .. Profiles.label(self.profile))
-  G.clip(0, VIEW_Y, T.W, VIEW_H)
+  G.clip(0, VIEW_Y, T.W, view_h())
   local oy = VIEW_Y - self.scroll
   for _, h in ipairs(self.heads) do
     local c = COLOR[h.section.id]
@@ -84,7 +85,7 @@ function S:draw()
   for i, t in ipairs(self.tiles) do
     local x = X0 + t.col * (TW + GAP)
     local y = oy + t.y
-    if y + TH >= VIEW_Y and y <= VIEW_Y + VIEW_H then
+    if y + TH >= VIEW_Y and y <= VIEW_Y + view_h() then
       local on = i == self.sel
       local c = COLOR[t.section]
       local tools = #Tools.for_filter(t.section, "cat:" .. t.cat.id)
@@ -106,9 +107,9 @@ function S:draw()
     end
   end
   G.unclip()
-  if self.content_h > VIEW_H then
-    local h = math.max(20, VIEW_H * VIEW_H / self.content_h)
-    local yy = VIEW_Y + (VIEW_H - h) * (self.scroll / (self.content_h - VIEW_H))
+  if self.content_h > view_h() then
+    local h = math.max(20, view_h() * view_h() / self.content_h)
+    local yy = VIEW_Y + (view_h() - h) * (self.scroll / (self.content_h - view_h()))
     G.rect(T.W - 6, yy, 3, h, T.c.accent2, 1, 0.7)
   end
   G.hints({ { "dpad", L("Navegar") }, { "a", L("Abrir") }, { "b", L("Voltar") } })

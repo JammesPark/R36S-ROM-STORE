@@ -42,4 +42,5 @@ love.graphics.getDimensions=function()return gw,gh end
 assert(D.identify("Powkiddy X55").w==1280)
 assert(D.identify("Anbernic RG CubeXX").h==720)
 assert(D.identify("R36S").w==640)
+assert(D.identify("R36S Plus-V20 2025-03-18").w==720)
 print("Manual resolution: explicit Lira flags, actual graphics dimensions, fixed driver rejection, automatic desktop and model recognition OK")

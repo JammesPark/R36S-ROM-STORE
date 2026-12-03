@@ -42,20 +42,33 @@ function M.detect_tools(opts)
   local function try7(bin, name)
     if not bin or bin == "" then return end
     local out = capture(shq(bin) .. " i 2>/dev/null")
-    if not out:find("Formats:", 1, true) then return end
+    if not out:find("Formats:", 1, true) then return false end
     local t = { kind = "7z", bin = bin, name = name }
     res.list[#res.list + 1] = name
     local fmt = out:match("Formats:(.-)Codecs:") or out
     if not res.zip and fmt:find("%szip%s") then res.zip = t end
     if not res["7z"] and fmt:find("%s7z%s") then res["7z"] = t end
     if not res.rar and (fmt:find("%sRar5%s") or fmt:find("%sRar%s")) then res.rar = t end
+    return true
   end
   if opts.env and opts.env ~= "" then try7(opts.env, "7-Zip (R36SBR_7Z)") end
   -- 7-Zip que acompanha o hub: o cartao pode nao permitir executar, entao roda de /tmp
-  if opts.bundled and io.open(opts.bundled, "rb") then
-    local tmpbin = "/tmp/r36sromsstore-7zzs"
-    os.execute("cp -f " .. shq(opts.bundled) .. " " .. tmpbin .. " 2>/dev/null && chmod +x " .. tmpbin .. " 2>/dev/null")
-    try7(tmpbin, "7-Zip (R36S ROM STORE)")
+  local bundled = opts.bundled and io.open(opts.bundled, "rb")
+  if bundled then
+    bundled:close()
+    -- Private, unpredictable directory: no shared executable or symlink target.
+    local dirs = { "/tmp", "/dev/shm" }
+    local home = os.getenv("HOME")
+    if home and home:sub(1,1)=="/" then dirs[#dirs+1]=home end
+    for _, dir in ipairs(dirs) do
+      local tmpdir = capture("umask 077; mktemp -d " .. shq(dir.."/r36s-rom-7z.XXXXXXXX") .. " 2>/dev/null"):gsub("%s+$","")
+      if tmpdir:sub(1,#dir+1)==dir.."/" and tmpdir:match("/r36s%-rom%-7z%.[%w]+$") then
+        local tmpbin=tmpdir.."/7zzs"
+        local rc=os.execute("cp -- " .. shq(opts.bundled) .. " " .. shq(tmpbin) .. " 2>/dev/null && chmod 700 " .. shq(tmpbin))
+        if (rc==0 or rc==true) and try7(tmpbin,"7-Zip (R36S ROM STORE)") then break end
+        os.remove(tmpbin); os.remove(tmpdir)
+      end
+    end
   end
   for _, b in ipairs({ "7zz", "7z", "7za" }) do
     local p = capture("command -v " .. b .. " 2>/dev/null"):gsub("%s+$", "")

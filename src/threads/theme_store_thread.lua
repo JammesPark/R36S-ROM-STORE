@@ -1,6 +1,10 @@
 -- Instalacao segura de temas visuais da STORE, nunca temas EmulationStation.
 require("love.timer")
 local job = ...
+require("love.filesystem")
+local I18N=require("lib.i18n")
+I18N.set(job.lang or "pt-BR")
+local L=I18N.L
 local json = require("lib.json")
 local OUT, IN = love.thread.getChannel(job.out), love.thread.getChannel(job.inn)
 local function shq(s) return "'" .. tostring(s or ""):gsub("'", "'\\''") .. "'" end
@@ -34,41 +38,41 @@ local keys={"bg0","bg1","bg2","bg3","line","text","dim","faint","accent","accent
   "yellow","green","red","orange","black","shadow"}
 local function valid_manifest(path)
   local raw=read(path)
-  if not raw or #raw > 32768 then fail("theme.json ausente ou grande demais") end
+  if not raw or #raw > 32768 then fail(L("theme.json ausente ou grande demais")) end
   local ok, d=pcall(json.decode,raw)
   if not ok or type(d)~="table" or d.id~=job.id or d.version~=job.version
-      or type(d.colors)~="table" then fail("ID, versão ou estrutura do tema inválidos") end
+      or type(d.colors)~="table" then fail(L("ID, versão ou estrutura do tema inválidos")) end
   for _, k in ipairs(keys) do
     local c=d.colors[k]
     if type(c)~="string" or not (c:match("^#%x%x%x%x%x%x$")
       or c:match("^#%x%x%x%x%x%x%x%x$")) then
-      fail("theme.json tem cor obrigatória inválida: " .. k)
+      fail(L("theme.json tem cor obrigatória inválida: ") .. k)
     end
   end
-  if d.style and type(d.style) ~= "table" then fail("Estilo inválido") end
+  if d.style and type(d.style) ~= "table" then fail(L("Estilo inválido")) end
 end
 local function run()
   if type(job.id)~="string" or #job.id>48 or not job.id:match("^[%w_%-]+$")
       or type(job.url)~="string" or not job.url:match("^https://[^%s]+%.zip$")
       or type(job.sha256)~="string" or #job.sha256~=64 or not job.sha256:match("^%x+$")
       or type(job.size)~="number" or job.size<100 or job.size>12582912 then
-    fail("Parâmetros do pacote inválidos")
+    fail(L("Parâmetros do pacote inválidos"))
   end
-  if not cmd("mkdir -p " .. shq(job.save_dir .. "/user_themes")) then fail("Não foi possível criar pasta de temas") end
+  if not cmd("mkdir -p " .. shq(job.save_dir .. "/user_themes")) then fail(L("Não foi possível criar pasta de temas")) end
   if not cmd("rm -rf " .. shq(ROOT) .. " && mkdir -p " .. shq(STAGE)) then
-    fail("Não foi possível preparar pasta temporária")
+    fail(L("Não foi possível preparar pasta temporária"))
   end
   OUT:push({t="phase",phase="download"})
   local rc=ROOT.."/dl.rc"; local pid=ROOT.."/dl.pid"
   if not cmd("( sh "..shq(job.fetch_sh).." get "..shq(job.url).." "..shq(ZIP).." "..shq(pid).." "..shq(rc).." 0 >/dev/null 2>&1 & )") then
-    fail("Falha ao iniciar download")
+    fail(L("Falha ao iniciar download"))
   end
   while true do
     local f=io.open(rc,"rb")
     if f then
       local code=tonumber((f:read("*a") or ""):match("%d+")) or 1; f:close()
       if code==143 or code==137 then OUT:push({t="cancelled"}); error("__stop__",0) end
-      if code~=0 then fail("Erro de download (código "..code..")") end
+      if code~=0 then fail(L("Erro de download (código ")..code..")") end
       break
     end
     if IN:pop()=="cancel" then
@@ -80,41 +84,41 @@ local function run()
     love.timer.sleep(.25)
   end
   OUT:push({t="phase",phase="verify"})
-  if filesize(ZIP)~=job.size then fail("Tamanho do pacote não confere") end
+  if filesize(ZIP)~=job.size then fail(L("Tamanho do pacote não confere")) end
   if capture("sha256sum "..shq(ZIP).." 2>/dev/null"):match("^(%x+)") ~= job.sha256 then
-    fail("SHA-256 incorreto: instalação recusada")
+    fail(L("SHA-256 incorreto: instalação recusada"))
   end
-  if not cmd("unzip -tqq "..shq(ZIP).." >/dev/null 2>&1") then fail("ZIP corrompido") end
+  if not cmd("unzip -tqq "..shq(ZIP).." >/dev/null 2>&1") then fail(L("ZIP corrompido")) end
   local names=capture("unzip -Z1 "..shq(ZIP).." 2>/dev/null")
   local root, files, count=nil,{},0
   for name in names:gmatch("[^\r\n]+") do
     count=count+1
     if count>16 or name:find("\\",1,true) or name:sub(1,1)=="/"
        or name:find("..",1,true) or name:find(":",1,true) or name:find("//",1,true) then
-      fail("ZIP com nomes inseguros")
+      fail(L("ZIP com nomes inseguros"))
     end
     local first,rest=name:match("^([^/]+)/(.+)$")
     local file=rest or name
-    if not allowed[file] then fail("Arquivo não permitido no pacote: "..name) end
+    if not allowed[file] then fail(L("Arquivo não permitido no pacote: ")..name) end
     if rest then
-      if root and root~=first then fail("Pacote com mais de uma pasta raiz") end
+      if root and root~=first then fail(L("Pacote com mais de uma pasta raiz")) end
       root=first
-    elseif root then fail("Pacote mistura arquivos com e sem pasta raiz") end
-    if files[file] then fail("Arquivo repetido no pacote") end
+    elseif root then fail(L("Pacote mistura arquivos com e sem pasta raiz")) end
+    if files[file] then fail(L("Arquivo repetido no pacote")) end
     files[file]=true
   end
-  if count==0 or not files["theme.json"] then fail("Pacote sem theme.json") end
+  if count==0 or not files["theme.json"] then fail(L("Pacote sem theme.json")) end
   if capture("unzip -Z -l "..shq(ZIP).." 2>/dev/null"):match("\nl[rwx%-]") then
-    fail("ZIP contém link simbólico")
+    fail(L("ZIP contém link simbólico"))
   end
   local bytes=tonumber(capture("unzip -Zt "..shq(ZIP).." 2>/dev/null"):match("(%d+) bytes uncompressed") or "0") or 0
-  if bytes<=0 or bytes>16777216 then fail("Pacote descompactado excede limite de 16 MB") end
+  if bytes<=0 or bytes>16777216 then fail(L("Pacote descompactado excede limite de 16 MB")) end
   OUT:push({t="phase",phase="extract"})
   if not cmd("unzip -q "..shq(ZIP).." -d "..shq(STAGE).." >/dev/null 2>&1") then
-    fail("Não foi possível descompactar o ZIP")
+    fail(L("Não foi possível descompactar o ZIP"))
   end
   if capture("find "..shq(STAGE).." -type l 2>/dev/null | head -n 1"):match("%S") then
-    fail("Conteúdo contém link simbólico")
+    fail(L("Conteúdo contém link simbólico"))
   end
   local staged=STAGE..(root and ("/"..root) or "")
   valid_manifest(staged.."/theme.json")
@@ -122,24 +126,24 @@ local function run()
   local has_old=cmd("test -d "..shq(DST))
   if has_old then
     if not cmd("mkdir -p "..shq(BACKUP_DIR)) or cmd("test -e "..shq(BACK)) then
-      fail("Não foi possível reservar backup individual para o tema antigo")
+      fail(L("Não foi possível reservar backup individual para o tema antigo"))
     end
-    if not cmd("mv "..shq(DST).." "..shq(BACK)) then fail("Falha no backup do tema antigo") end
+    if not cmd("mv "..shq(DST).." "..shq(BACK)) then fail(L("Falha no backup do tema antigo")) end
   end
   if not cmd("mv "..shq(staged).." "..shq(DST)) then
     if has_old then cmd("mv "..shq(BACK).." "..shq(DST)) end
-    fail("Instalação não concluída; backup restaurado")
+    fail(L("Instalação não concluída; backup restaurado"))
   end
   if not read(DST.."/theme.json") then
     cmd("rm -rf "..shq(DST))
     if has_old then cmd("mv "..shq(BACK).." "..shq(DST)) end
-    fail("Instalação inválida; versão anterior restaurada")
+    fail(L("Instalação inválida; versão anterior restaurada"))
   end
   cmd("rm -rf "..shq(ROOT))
   OUT:push({t="done"})
 end
 local ok,err=pcall(run)
-if not ok and err~="__stop__" then OUT:push({t="error",msg="Falha interna: "..tostring(err)}) end
+if not ok and err~="__stop__" then OUT:push({t="error",msg=L("Falha interna: ")..tostring(err)}) end
 if not ok then
   -- Em caso de falha depois de mover a pasta anterior, restaura o backup.
   if cmd("test -d "..shq(BACK)) and not cmd("test -d "..shq(DST)) then

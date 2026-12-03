@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- R36S ROM STORE Experimental: catalogo proprio e recuperacao offline.
 -- Fonte propria local/remota; copia valida fica ao lado do arquivo.
 local json = require("lib.json")
@@ -14,13 +15,13 @@ local function valid(data)
       or type(data.categories) ~= "table" or type(data.ports) ~= "table"
       or #data.categories < 1 or #data.categories > 100
       or #data.ports < 1 or #data.ports > 50000 then
-    return false, "Estrutura do catalogo proprio invalida"
+    return false, L("Estrutura do catalogo proprio invalida")
   end
   local systems = {}
   for _, cat in ipairs(data.categories) do
     if type(cat) ~= "table" or type(cat.id) ~= "string"
         or not cat.id:match("^[%w%-]+$") or systems[cat.id] then
-      return false, "Sistema invalido ou duplicado no catalogo"
+      return false, L("Sistema invalido ou duplicado no catalogo")
     end
     systems[cat.id] = true
   end
@@ -34,7 +35,7 @@ local function valid(data)
         or not g.download_url:match("^https?://[%w%.%-]+/")
         or g.download_url:find("[%c%s]") or g.download_url:find("@", 1, true)
         or urls[g.download_url] then
-      return false, "Registro de ROM invalido, duplicado ou com URL insegura"
+      return false, L("Registro de ROM invalido, duplicado ou com URL insegura")
     end
     ids[g.id] = true
     urls[g.download_url] = true
@@ -44,14 +45,14 @@ end
 
 local function decode(bytes)
   if type(bytes) ~= "string" or #bytes < 100 or #bytes > MAX_ZLIB then
-    return nil, "Tamanho invalido do catalogo compactado"
+    return nil, L("Tamanho invalido do catalogo compactado")
   end
   local ok, plain = pcall(love.data.decompress, "string", "zlib", bytes)
   if not ok or type(plain) ~= "string" or #plain > MAX_JSON then
-    return nil, "Falha na descompactacao do catalogo"
+    return nil, L("Falha na descompactacao do catalogo")
   end
   local decoded, data = pcall(json.decode, plain)
-  if not decoded then return nil, "JSON do catalogo invalido" end
+  if not decoded then return nil, L("JSON do catalogo invalido") end
   local good, err = valid(data)
   if not good then return nil, err end
   return data
@@ -73,21 +74,21 @@ function Own.decode_remote(bytes)
   local data, err = decode(bytes)
   if not data then return nil, err end
   if #data.categories < 50 or #data.ports < 15652 then
-    return nil, "Catalogo remoto incompleto (minimo: 50 sistemas e 15652 registros)"
+    return nil, L("Catalogo remoto incompleto (minimo: 50 sistemas e 15652 registros)")
   end
   for _, g in ipairs(data.ports) do
     local cover = g.cover
     if cover ~= nil and cover ~= "" then
       if type(cover) ~= "string" or #cover > 512 or cover:find("..", 1, true)
           or not cover:match("^https://r36s%-roms%-covers%.james%-spanico%.workers%.dev/covers/[a-z0-9_%-]+/[a-z0-9_%.%-]+%.jpg$") then
-        return nil, "URL de capa remota invalida"
+        return nil, L("URL de capa remota invalida")
       end
       local sys = cover:match("/covers/([^/]+)/")
       -- O catalogo preserva os IDs originais; as pastas de midia usam aliases do ES.
       local aliases = {fbneo = "fba", neocd = "neogeocd", sgfx = "supergrafx",
         wonderswancol = "wonderswancolor", ["psp-minis"]="psp"}
       if sys ~= g.system_id and sys ~= aliases[g.system_id] then
-        return nil, "Capa de outro sistema"
+        return nil, L("Capa de outro sistema")
       end
     end
   end
@@ -119,11 +120,11 @@ end
 
 function Own.read()
   local bytes = U.read_file(Own.path)
-  local primary_err = "Arquivo principal ausente"
+  local primary_err = L("Arquivo principal ausente")
   if bytes then
     local data, err = decode(bytes)
     if data then return data, "own-local", bytes end
-    primary_err = "Arquivo principal invalido: " .. tostring(err)
+    primary_err = L("Arquivo principal invalido: ") .. tostring(err)
   end
 
   -- A ultima versao aprovada tem prioridade sobre qualquer amostra embutida.
@@ -139,7 +140,7 @@ function Own.read()
     local data = decode(bundled)
     if data then return data, "own-embedded", bundled end
   end
-  return nil, primary_err .. "; nenhuma copia valida encontrada"
+  return nil, primary_err .. L("; nenhuma copia valida encontrada")
 end
 
 return Own

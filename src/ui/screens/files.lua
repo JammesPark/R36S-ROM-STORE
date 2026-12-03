@@ -443,7 +443,7 @@ function S:update(dt)
       App.toast(o.name .. L(" instalado em ") .. C.PORTS_DIR .. ".", "ok")
       pcall(function() require("core.manifest").rescan(true); App.on_catalog_changed() end)
     else
-      App.show_dialog({ title = L("Não foi possível instalar"), kind = "error", body = o.name .. "\n\n" .. tostring(r.error) })
+      App.show_dialog({ title = L("Não foi possível instalar"), kind = "error", body = o.name .. "\n\n" .. tostring(I18N.tr(r.error)) })
     end
   elseif r.op == "copy" then
     if r.ok then
@@ -451,7 +451,7 @@ function S:update(dt)
     elseif r.error == "exists" then
       App.toast(L("Já existe um item com esse nome nesta pasta."), "warn")
     else
-      App.show_dialog({ title = L("Não foi possível copiar"), kind = "error", body = o.name .. "\n\n" .. tostring(r.error) })
+      App.show_dialog({ title = L("Não foi possível copiar"), kind = "error", body = o.name .. "\n\n" .. tostring(I18N.tr(r.error)) })
     end
   elseif r.op == "move" then
     if r.ok then
@@ -460,7 +460,7 @@ function S:update(dt)
     elseif r.error == "exists" then
       App.toast(L("Já existe um item com esse nome nesta pasta."), "warn")
     else
-      App.show_dialog({ title = L("Não foi possível mover"), kind = "error", body = o.name .. "\n\n" .. tostring(r.error) })
+      App.show_dialog({ title = L("Não foi possível mover"), kind = "error", body = o.name .. "\n\n" .. tostring(I18N.tr(r.error)) })
     end
   else
     if CLIP then
@@ -469,7 +469,7 @@ function S:update(dt)
       for _,pt in ipairs(o.job.paths or {}) do if CLIP and CLIP.path==pt then CLIP=nil end end
     end
     if r.ok then App.toast(o.name .. L(" excluído."), "ok")
-    else App.show_dialog({ title = L("Não foi possível excluir"), kind = "error", body = o.name .. "\n\n" .. tostring(r.error) }) end
+    else App.show_dialog({ title = L("Não foi possível excluir"), kind = "error", body = o.name .. "\n\n" .. tostring(I18N.tr(r.error)) }) end
   end
   self:load(true)
   App.update_free_space()

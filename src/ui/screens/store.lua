@@ -49,7 +49,7 @@ local function change_view(direction)
 end
 
 local ROW_H, LIST_Y, LIST_X, LIST_W = 50, 84, 12, 356
-local VISIBLE = 7
+local function visible() return 7+math.floor(math.max(0,(T.H or 480)-480)/ROW_H) end
 
 local BADGE = {
   installed = { L("INSTALADO"), T.c.green },
@@ -188,8 +188,8 @@ function S:clamp()
   local n = #self.items
   self.sel = U.clamp(self.sel, 1, math.max(1, n))
   if self.sel <= self.scroll then self.scroll = self.sel - 1 end
-  if self.sel > self.scroll + VISIBLE then self.scroll = self.sel - VISIBLE end
-  self.scroll = U.clamp(self.scroll, 0, math.max(0, n - VISIBLE))
+  if self.sel > self.scroll + visible() then self.scroll = self.sel - visible() end
+  self.scroll = U.clamp(self.scroll, 0, math.max(0, n - visible()))
 end
 
 function S:title()
@@ -258,18 +258,18 @@ function S:draw_list()
     G.text(T.f.body, sub, LIST_X + 20, LIST_Y + 162, T.c.faint, "center", T.W - 64)
     return
   end
-  G.panel(LIST_X, LIST_Y, LIST_W, VISIBLE * ROW_H + 8, { bg = T.c.bg1 })
-  for i = self.scroll + 1, math.min(n, self.scroll + VISIBLE) do
+  G.panel(LIST_X, LIST_Y, LIST_W, visible() * ROW_H + 8, { bg = T.c.bg1 })
+  for i = self.scroll + 1, math.min(n, self.scroll + visible()) do
     local p = self.items[i]
     local y = LIST_Y + 4 + (i - self.scroll - 1) * ROW_H
     PortRow.draw(p, LIST_X + 4, y, LIST_W - 8, ROW_H - 4, i == self.sel, T.c.accent,
       { location = self.mine and Manifest.location_label(p) or nil, hide_system=self.filter~="all" and not self.favs })
   end
   -- barra de rolagem
-  if n > VISIBLE then
-    local track = VISIBLE * ROW_H - 4
-    local h = math.max(20, track * VISIBLE / n)
-    local yy = LIST_Y + 6 + (track - h) * (self.scroll / (n - VISIBLE))
+  if n > visible() then
+    local track = visible() * ROW_H - 4
+    local h = math.max(20, track * visible() / n)
+    local yy = LIST_Y + 6 + (track - h) * (self.scroll / (n - visible()))
     G.rect(LIST_X + LIST_W - 4, yy, 3, h, T.c.accent2, 1, 0.7)
   end
 end
@@ -277,9 +277,10 @@ end
 function S:draw_preview()
   local p = self.items[self.sel]
   if not p then return end
-  local px, py, pw, ph = 380, LIST_Y, 248, VISIBLE * ROW_H + 8
+  local px, py, pw, ph = 380, LIST_Y, 248, visible() * ROW_H + 8
   G.panel(px, py, pw, ph, { bg = T.c.bg1 })
   local cw, ch = 150, 200
+  if T.H>480 then cw=math.min(pw-24,150+math.floor(((T.H or 480)-480)*.45));ch=math.floor(cw*4/3) end
   if p.builtin then
     G.rect(px + (pw - cw) / 2, py + 12, cw, ch, T.c.bg0, 10)
     G.frame(px + (pw - cw) / 2, py + 12, cw, ch, T.c.green, 10, 2)
@@ -445,7 +446,7 @@ function S:draw()
   Covers.focus_view(self, tostring(self.filter) .. ":" .. view .. ":" .. page, self.items[self.sel])
   local right = string.format(L("%d de %d"), #self.items > 0 and self.sel or 0, #self.items)
   if self.section == "games" then
-    right = right .. " · L2/R2 " .. VIEW_NAMES[active_view(self.section)]
+    right = right .. " · L2/R2 " .. L(VIEW_NAMES[active_view(self.section)])
   end
   G.header(self:title(), right)
   self:draw_tabs()
@@ -499,7 +500,7 @@ function S:action(act)
       self.cg_scroll, self.cv_pos = nil, self.sel
       Covers.reset_pending()
       self:clamp()
-      App.toast("Visualização: " .. VIEW_NAMES[mode], "info")
+      App.toast(string.format(L("Visualização: %s"), L(VIEW_NAMES[mode])), "info")
     end
     return
   end
@@ -516,8 +517,8 @@ function S:action(act)
   end
   if act == "up" and n > 0 then self.sel = (self.sel - 2) % n + 1; self:clamp()
   elseif act == "down" and n > 0 then self.sel = self.sel % n + 1; self:clamp()
-  elseif act == "right" and n > 0 then self.sel = math.min(n, self.sel + VISIBLE); self:clamp()
-  elseif act == "left" and n > 0 then self.sel = math.max(1, self.sel - VISIBLE); self:clamp()
+  elseif act == "right" and n > 0 then self.sel = math.min(n, self.sel + visible()); self:clamp()
+  elseif act == "left" and n > 0 then self.sel = math.max(1, self.sel - visible()); self:clamp()
   elseif act == "l1" then self:switch_tab(-1)
   elseif act == "r1" then self:switch_tab(1)
   elseif act == "a" and n > 0 and self.items[self.sel].builtin then App.push(self.items[self.sel].screen, { from = "store" })

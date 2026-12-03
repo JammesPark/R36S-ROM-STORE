@@ -170,11 +170,14 @@ function S:draw_channel()
   G.rect(bx, by, bw, bh, T.c.bg3, 10)
   G.frame(bx, by, bw, bh, T.c.accent, 10, 2)
   telegram_icon(bx + 12, by + 12, 46, 44)
-  G.text_fit(T.f.h3, L("Participe do nosso grupo no Telegram"), bx + 68, by + 4, bw - 76, T.c.text)
+  G.text_fit(T.f.h3, L("Grupo do Telegram"), bx + 68, by + 4, bw - 76, T.c.text)
   G.text(T.f.bodyb, CHANNEL_NAME, bx + 68, by + 27, T.c.text)
-  G.text_fit(T.f.small, CHANNEL_SHORT, bx + 68, by + 47, 142, T.c.accent2)
-  G.button_icon("a", bx + 218, by + 45)
-  G.text_fit(T.f.small, L("Abrir grupo"), bx + 240, by + 47, bw - 245, T.c.faint)
+  local open=L("Abrir QR")
+  local open_w=T.f.small:getWidth(open)
+  local ax=bx+bw-8-open_w-22
+  G.text_fit(T.f.small, CHANNEL_SHORT, bx + 68, by + 47, math.max(0,ax-bx-74), T.c.accent2)
+  G.button_icon("a", ax, by + 45)
+  G.text_fit(T.f.small, open, ax+22, by+47, open_w, T.c.faint)
   -- START volta a ter a funcao de apoio, sem mexer no atalho A do Telegram.
   local sx, sy = bx + 188, by + 27
   local sw = G.button_icon("start", sx, sy, T.c.yellow)

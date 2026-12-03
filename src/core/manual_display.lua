@@ -27,7 +27,7 @@ M.KNOWN = {
   { "rk2023", "Powkiddy RK2023", 640, 480 }, { "x55", "Powkiddy X55", 1280, 720 },
   { "r36hpromax", "R36H ProMax", 1024, 768 }, { "r36max2", "R36 Max 2", 1024, 768 },
   { "r36max", "R36 Max", 720, 720 }, { "r36ultrax", "R36 Ultra X", 1024, 768 },
-  { "r36ultra", "R36 Ultra", 720, 720 }, { "r36h", "R36H", 640, 480 }, { "r36s", "R36S", 640, 480 },
+  { "r36ultra", "R36 Ultra", 720, 720 }, { "r36h", "R36H", 640, 480 }, { "r36splus", "R36S Plus", 720, 720 }, { "r36s", "R36S", 640, 480 },
   { "tg5040", "TrimUI Smart Pro", 1280, 720 }, { "tg3040", "TrimUI Brick", 1024, 768 },
   { "odroidgo3", "ODROID-GO Super", 854, 480 }, { "odroidgo2", "ODROID-GO Advance", 480, 320 },
 }

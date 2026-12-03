@@ -179,7 +179,7 @@ end
 
 local function fact_time(t) return os.date("!%Y%m%d%H%M%S", t) end
 local function mlsx_line(e, name)
-  return string.format(L("type=%s;size=%d;modify=%s;perm=%s; %s"), e.dir and "dir" or "file", e.size,
+  return string.format("type=%s;size=%d;modify=%s;perm=%s; %s", e.dir and "dir" or "file", e.size,
     fact_time(e.mtime), e.dir and "elcdmfp" or "rwadf", name or e.name)
 end
 
@@ -320,10 +320,10 @@ CMD.PASS = function(s, arg)
   end
 end
 
-CMD.SYST = function(s) reply(s, 215, L("UNIX Type: L8")) end
+CMD.SYST = function(s) reply(s, 215, "UNIX Type: L8") end
 CMD.NOOP = function(s) reply(s, 200, "OK") end
 CMD.FEAT = function(s)
-  reply_multi(s, 211, { L("Recursos:"), "PASV", "EPSV", "SIZE", "MDTM", L("REST STREAM"), L("MLST type*;size*;modify*;perm*;"), "UTF8" }, L("Fim"))
+  reply_multi(s, 211, { L("Recursos:"), "PASV", "EPSV", "SIZE", "MDTM", "REST STREAM", "MLST type*;size*;modify*;perm*;", "UTF8" }, L("Fim"))
 end
 CMD.OPTS = function(s, arg)
   if arg:upper():match("^UTF8") then reply(s, 200, L("UTF8 ativo.")) else reply(s, 501, L("Opcao nao suportada.")) end
@@ -368,7 +368,7 @@ local function open_pasv(s, extended)
 end
 CMD.PASV = function(s) open_pasv(s, false) end
 CMD.EPSV = function(s, arg)
-  if arg:upper() == "ALL" then reply(s, 200, L("EPSV ALL ok.")); return end
+  if arg:upper() == "ALL" then reply(s, 200, "EPSV ALL ok."); return end
   open_pasv(s, true)
 end
 CMD.PORT = function(s) reply(s, 502, L("Modo ativo nao suportado; use o modo passivo.")) end

@@ -1,3 +1,4 @@
+package.path="src/?.lua;src/?/init.lua;"..package.path
 -- Testes sem rede e sem janela LÖVE: leitura, validacao e recuperacao offline.
 local raw = string.rep("Z", 128)
 local unpacked = "catalogo_teste"

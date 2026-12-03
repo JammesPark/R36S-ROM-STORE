@@ -280,6 +280,20 @@ function Catalog.parse(text)
   return res
 end
 
+-- Preserve raw catalog/system names and translate only known application keys.
+function Catalog.relocalize()
+  for _,p in ipairs(Catalog.ports or {}) do
+    local cat=Cats.BY_ID[p.category_id]
+    if p.section=="tools" and cat then
+      p.category=cat.name
+    end
+  end
+  for _,c in ipairs(Catalog.categories or {}) do
+    local cat=Cats.BY_ID[c.id]
+    if c.section=="tools" and cat then c.name=cat.name end
+  end
+end
+
 local function apply(res, source)
   Catalog.ports = res.ports
   Catalog.by_id = res.by_id
@@ -346,10 +360,10 @@ function Catalog.load_local()
       Catalog.remote_state, Catalog.remote_error = "ok", ""
       return true
     end
-    origin_or_err = err or "Registros rejeitados ao normalizar"
+    origin_or_err = err or L("Registros rejeitados ao normalizar")
   end
   Catalog.remote_state = "failed"
-  Catalog.remote_error = tostring(origin_or_err or "Catalogo proprio indisponivel")
+  Catalog.remote_error = tostring(origin_or_err or L("Catalogo proprio indisponivel"))
   U.log("catalogo proprio:", Catalog.remote_error)
   -- Se uma atualizacao falhou durante a sessao, preservar a lista em memoria.
   if #Catalog.ports == 0 then
@@ -370,28 +384,28 @@ function Catalog.on_remote(ok, path, reason)
   end
   if not ok or not path then
     if path then os.remove(path) end
-    return fail(reason or "Catalogo online indisponivel")
+    return fail(reason or L("Catalogo online indisponivel"))
   end
   local size = U.file_size(path)
   local bytes = size and size >= 100 and size <= 4 * 1024 * 1024 and U.read_file(path) or nil
   os.remove(path)
-  if not bytes then return fail("Tamanho invalido do catalogo remoto") end
+  if not bytes then return fail(L("Tamanho invalido do catalogo remoto")) end
   local own = require("core.own_source")
   if #Catalog.ports > 0 and U.read_file(own.path) == bytes and Catalog.source ~= "own-embedded" then
     Catalog.remote_state, Catalog.remote_error = "ok", ""
     Catalog.online_verified=true
-    return true, "Catálogo já atualizado.", false
+    return true, L("Catálogo já atualizado."), false
   end
   local payload, err = own.decode_remote(bytes)
   if not payload then return fail(err) end
   local res, parse_err = Catalog.parse(payload)
   if not res or #res.ports ~= #payload.ports then
-    return fail(parse_err or "Registros rejeitados ao normalizar")
+    return fail(parse_err or L("Registros rejeitados ao normalizar"))
   end
-  if not own.commit_remote(bytes) then return fail("Nao foi possivel salvar no SD") end
+  if not own.commit_remote(bytes) then return fail(L("Nao foi possivel salvar no SD")) end
   apply(res, "own-online")
   Catalog.remote_state, Catalog.remote_error = "ok", ""
-  return true, string.format("Catálogo atualizado: %d ROMs.", #res.ports), true
+  return true, string.format(L("Catálogo atualizado: %d ROMs."), #res.ports), true
 end
 
 -- Uma requisicao por vez; nao bloqueia a interface nem descarta o catalogo local.
@@ -401,6 +415,7 @@ function Catalog.refresh_remote(cb)
   if #urls==0 then return false end
   local out=C.APP_DIR.."/catalogo_proprio_download.zlib"
   local errors={}
+  Catalog.remote_t0=os.time()
   local attempt
   attempt=function(i)
     local url=urls[i]
@@ -412,7 +427,7 @@ function Catalog.refresh_remote(cb)
         applied,msg,changed=false,tostring(applied),false
       end
       if applied then if cb then cb(applied,msg,changed) end;return end
-      errors[#errors+1]=tostring(msg or reason or "falha")
+      errors[#errors+1]=tostring(msg or reason or L("falha"))
       if i<#urls then return attempt(i+1) end
       Catalog.remote_state,Catalog.remote_error="failed",table.concat(errors," | ")
       if cb then cb(false,Catalog.remote_error,false) end
@@ -425,11 +440,11 @@ function Catalog.refresh_remote(cb)
 end
 
 function Catalog.source_label()
-  if Catalog.source == "own-online" then return "Catálogo próprio (online)" end
-  if Catalog.source == "own-local" then return "Catálogo próprio (SD)" end
-  if Catalog.source == "own-backup" then return "Catálogo próprio (cópia recuperada)" end
-  if Catalog.source == "own-embedded" then return "Catálogo próprio (embutido)" end
-  return "Catálogo próprio indisponível"
+  if Catalog.source == "own-online" then return L("Catálogo próprio (online)") end
+  if Catalog.source == "own-local" then return L("Catálogo próprio (SD)") end
+  if Catalog.source == "own-backup" then return L("Catálogo próprio (cópia recuperada)") end
+  if Catalog.source == "own-embedded" then return L("Catálogo próprio (embutido)") end
+  return L("Catálogo próprio indisponível")
 end
 
 function Catalog.set_provider(provider)

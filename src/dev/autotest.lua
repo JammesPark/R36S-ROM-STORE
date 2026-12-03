@@ -121,6 +121,32 @@ function A.update(dt)
         if cmd == "pushport" then A.app.push("details", { port = pp }) else A.app.ask_uninstall(pp) end
       end
     end
+  elseif cmd == "waitscreen" then
+    if not A.app.current() or A.app.current().name~=arg then return end
+  elseif cmd == "romi18nfixture" then
+    -- Only the disposable desktop QA supplies this exact fake catalog.
+    local Cat=require("core.catalog")
+    local D=require("core.downloads")
+    assert(Cat.source=="own-local" and #Cat.ports==12 and Cat.by_id["qa-rom-001"],"missing synthetic catalog")
+    assert(D.history_count()>=2,"missing synthetic download history")
+    local e=D.ext_begin({pid="qa-transfer",name="QA simulated transfer",op="Download e instalação de utilitário"})
+    D.ext_progress(e,"download",4*1024*1024,10*1024*1024,512*1024,12)
+    assert(D.active()==e and D.percent(e)==40,"synthetic download state")
+    print("[autotest] QA_ROM_I18N_FIXTURE_OK")
+    io.stdout:flush()
+  elseif cmd == "assertdisplay" then
+    local w,h=arg:match("^(%d+)%s+(%d+)$");w,h=tonumber(w),tonumber(h)
+    local D=require("core.display")
+    local T=require("ui.theme")
+    assert(D.width==w and D.height==h,"unexpected QA surface")
+    assert(T.W==640 and T.H==(w==h and 640 or 480),"unexpected logical layout")
+    assert(math.abs(D.x)<1 and math.abs(D.y)<1,"unexpected letterbox")
+    print("[autotest] PASS display "..arg)
+  elseif cmd == "assertstate" then
+    local lang,theme,screen=arg:match("^(%S+)%s+(%S+)%s+(%S+)$")
+    assert(require("lib.i18n").lang==lang,"unexpected language")
+    assert(require("core.themes").current==theme,"unexpected theme")
+    assert(A.app.current() and A.app.current().name==screen,"unexpected screen")
   elseif cmd == "previewmenu" then
     if not A.app.current() or A.app.current().name=="splash" then return end
     A.app.dialog=nil

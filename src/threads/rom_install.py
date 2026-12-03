@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tarfile
 import zipfile
+import unicodedata
 from pathlib import Path
 
 ALLOWED = {
@@ -42,6 +43,34 @@ DIRECT_ZIP = {"mame", "neogeo", "cps1", "cps2", "cps3"}
 MAX_ENTRIES = 30000
 MAX_NAME = 1024
 CHUNK = 1024 * 1024
+# Conservative first-line gate, including Windows shortcuts.
+BLOCKED = {"sh","bash","exe","com","dll","so","bat","cmd","ps1","elf","desktop",
+           "lnk","url","scf","cpl","msi","msp","scr","vbs","vbe","js","jse","wsf","wsh","hta","reg","inf","pif","appref-ms","application","autorun"}
+
+def safe_payload_name(name):
+    for component in name.rstrip("/").split("/"):
+        # FAT/Windows reserved devices and bidirectional filename disguise.
+        stem=component.split(".",1)[0].upper()
+        if stem in {"CON","PRN","AUX","NUL"} or re.fullmatch(r"(?:COM|LPT)[1-9¹²³]",stem):
+            raise RomError("unsafe_zip","Nome de dispositivo reservado")
+        if any(unicodedata.category(c) in {"Cc","Cf"} for c in component):
+            raise RomError("unsafe_zip","Caracteres de controle ou direcionais no nome")
+        if ":" in component or component != component.rstrip(" ."):
+            raise RomError("unsafe_zip", "Nome ambíguo ou fluxo de dados alternativo")
+    if Path(name.rstrip("/")).suffix.lower().lstrip(".") in BLOCKED:
+        raise RomError("unsafe_zip", "Executável, script ou atalho no pacote de ROMs")
+
+def safe_payload_header(data):
+    if data.startswith((b"\x7fELF",b"#!",b"\x4c\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")):
+        raise RomError("unsafe_zip","Assinatura de executável ou atalho disfarçado")
+    if data.startswith(b"MZ") and len(data)>=64:
+        offset=int.from_bytes(data[60:64],"little")
+        if offset+4<=len(data) and data[offset:offset+4]==b"PE\x00\x00":
+            raise RomError("unsafe_zip","Executável PE disfarçado")
+
+def safe_payload_file(path):
+    safe_payload_name(path.name)
+    with path.open("rb") as f:safe_payload_header(f.read(4096))
 
 class RomError(Exception):
     def __init__(self, code, msg=""):
@@ -64,6 +93,7 @@ def name_ok(name):
         raise RomError("unsafe_zip", name[:90])
     if any(ord(c) < 32 for c in name):
         raise RomError("unsafe_zip", "Caracteres de controle")
+    safe_payload_name(name)
     if name.startswith("__MACOSX/") or name.endswith("/.DS_Store") or name == ".DS_Store":
         return False
     return True
@@ -277,6 +307,10 @@ def verify_zip(src, cancel):
                 if item.is_dir():
                     continue
                 with archive.open(item) as reader:
+                    head=reader.read(4096)
+                    safe_payload_header(head)
+                    if item.filename.lower().endswith((".zip",".7z",".rar")) or head.startswith((b"PK\x03\x04",b"7z\xbc\xaf\x27\x1c",b"Rar!\x1a\x07")):
+                        raise RomError("unsafe_zip","Arquivo compactado aninhado no ROMset")
                     while True:
                         check_cancel(cancel)
                         if not reader.read(CHUNK):
@@ -338,16 +372,14 @@ def run(a):
         emit("PHASE", "verify", 1)
         verify_seven(src, a.sevenzip, a.cancel)
     if direct:
-        if fmt == "zip":
+        if fmt == "zip" or suffix == "zip" or zipfile.is_zipfile(src):
             emit("PHASE", "verify", 1)
-            try:
-                verify_zip(src, a.cancel)
-            except RomError as exc:
-                if exc.code != "zip_method":
-                    raise
-                verify_seven(src, a.sevenzip, a.cancel)
+            # Integrity-only fallback cannot inspect payloads in unsupported ZIP methods.
+            verify_zip(src, a.cancel)
         if suffix not in allowed:
             raise RomError("unsupported_rom", f"{a.system}: .{suffix}")
+        if fmt == "rom_direct":
+            with src.open("rb") as stream: safe_payload_header(stream.read(4096))
         target_name = a.filename
         staged = src
     else:
@@ -372,9 +404,13 @@ def run(a):
             raise RomError("unsupported_rom", fmt)
         extracted = game_files(content)
         files = [x for x in extracted.rglob("*") if x.is_file()]
-        blocked = {"sh", "exe", "dll", "so", "bat", "cmd", "ps1", "elf", "desktop"}
-        if any(x.suffix.lower().lstrip(".") in blocked for x in files):
-            raise RomError("unsafe_zip", "Executável ou script dentro do pacote de ROMs")
+        for item in files:
+            check_cancel(a.cancel)
+            safe_payload_file(item)
+            if item.suffix.lower()==".zip" or zipfile.is_zipfile(item):
+                verify_zip(item,a.cancel)
+            elif item.suffix.lower() in {".7z",".rar"}:
+                raise RomError("unsafe_zip","Arquivo compactado interno não verificado")
         if not files:
             raise RomError("empty_pkg", "Arquivo compactado sem ROM")
         # CPS: o .7z individual e um romset arcade. Em vez de instalar
@@ -383,9 +419,7 @@ def run(a):
             target_name = Path(a.filename).stem + ".zip"
             staged = stage / "arcade_romset.zip"
             if len(files) == 1 and files[0].suffix.lower() == ".zip":
-                with zipfile.ZipFile(files[0]) as archive:
-                    if not archive.infolist() or archive.testzip() is not None:
-                        raise RomError("bad_zip", "ROMset ZIP inválido")
+                verify_zip(files[0], a.cancel)
                 staged = files[0]
             else:
                 if any(x.suffix.lower() in {".zip", ".7z", ".rar"} for x in files):

@@ -8,7 +8,7 @@ local Tools=require("core.tools")
 local Favorites=require("core.favorites")
 local S={}
 local P=require("ui.side_panel")
-local VIS=P.VIS
+local function visible() P.reflow();return P.VIS end
 local desc={manutencao="Verificação, análise e manutenção do cartão e do sistema.",
  diagnostico_do_sistema="Diagnóstico de rede e informações do sistema.",
  testes_de_controles="Teste dos analógicos e botões do console.",
@@ -41,7 +41,7 @@ function S:rebuild()
   for _,p in ipairs(Catalog.filter(filter,App.status,"tools")) do list[#list+1]=p end
   self.rows=list;self.row,self.rowtop=1,0
   if self.sel<=self.top then self.top=self.sel-1 end
-  if self.sel>self.top+VIS then self.top=self.sel-VIS end
+  if self.sel>self.top+visible() then self.top=self.sel-visible() end
 end
 function S:resume() self:on_catalog() end
 function S:draw()
@@ -77,8 +77,8 @@ function S:action(act)
     if act=="b" then App.pop();return end
     if act=="up" then self.sel=(self.sel-2)%#self.cats+1;self:rebuild()
     elseif act=="down" then self.sel=self.sel%#self.cats+1;self:rebuild()
-    elseif act=="l1" then self.sel=math.max(1,self.sel-VIS);self:rebuild()
-    elseif act=="r1" then self.sel=math.min(#self.cats,self.sel+VIS);self:rebuild()
+    elseif act=="l1" then self.sel=math.max(1,self.sel-visible());self:rebuild()
+    elseif act=="r1" then self.sel=math.min(#self.cats,self.sel+visible());self:rebuild()
     elseif (act=="a" or act=="right") and #self.rows>0 then self.focus="rows" end
   else
     if act=="b" or act=="left" then self.focus="categories";return end

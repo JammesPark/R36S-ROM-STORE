@@ -116,11 +116,7 @@ function S:draw()
 end
 
 --- fecha e abre o hub de novo (o lancador abre a versao nova)
-function S.restart_app()
-  os.execute("mkdir -p " .. U.shq(C.APP_DIR .. "/conf") .. " 2>/dev/null")
-  U.write_file(C.APP_DIR .. "/conf/.restart_app", "1\n")
-  App.quit(true)
-end
+function S.restart_app() Manager.restart_app() end
 
 local function show_version(self)
   local last

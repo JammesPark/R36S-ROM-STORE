@@ -24,10 +24,13 @@ detect(720,1280,1280,720);assert(D.rotated);near(D.scale_x,1.125);near(D.scale_y
 -- Reduced surface; reciprocal aspect and desktop corroboration.
 detect(640,360,720,1280);assert(D.rotated);near(D.scale_x,.75);near(D.scale_y,.75)
 detect(640,480,720,1280,1280,720);assert(D.rotated);near(D.scale_x,.75);near(D.scale_y,1)
--- Preserve existing 4:3-to-square panel compensation.
-detect(640,480,720,720);assert(not D.rotated);near(D.scale_x,1);near(D.scale_y,.75);near(D.y,60)
+-- Full square layout: compensate a stretched SDL framebuffer without distortion.
+detect(640,480,720,720);assert(not D.rotated and D.layout=="square" and D.logical_h==640);near(D.scale_x,1);near(D.scale_y,.75);near(D.y,0)
+detect(720,720,720,720);near(D.scale_x,1.125);near(D.scale_y,1.125);near(D.x,0);near(D.y,0)
+local sx,sy=D.to_logical(360,360);near(sx,320);near(sy,320)
+assert(D.to_logical(719,719)~=nil)
 -- Native R36S and no hardware probe.
-detect(640,480,640,480);assert(not D.rotated);near(D.scale_x,1);near(D.scale_y,1);assert(not D.needs_canvas())
+detect(640,480,640,480);assert(not D.rotated and D.logical_h==480 and D.layout=="classic");near(D.scale_x,1);near(D.scale_y,1);assert(not D.needs_canvas())
 detect(640,480);assert(not D.rotated and not D.needs_canvas())
 -- Ambiguous opposing aspects are not treated as known rotation.
 detect(640,480,480,800);assert(not D.rotated)

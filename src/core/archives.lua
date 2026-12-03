@@ -255,27 +255,28 @@ end
 -- Evita instalar conjuntos incompletos: nenhuma sequencia pode ter lacunas.
 -- A ultima parte ausente (sem um indicador final) e detectada pelo extrator.
 function M.validate_parts(path)
+  local L = require("lib.i18n").L
   local parts = M.parts(path)
   local first = M.first_part(path)
-  if not U.exists(first) then return nil, "primeira parte ausente" end
+  if not U.exists(first) then return nil, L("primeira parte ausente") end
   local first_info = M.part_info((first:match("([^/]+)$") or first))
   if first_info and first_info.index ~= 1 and first_info.kind ~= "zipspan" then
-    return nil, "primeira parte ausente"
+    return nil, L("primeira parte ausente")
   end
   local last = 0
   local group_kind = first_info and first_info.kind
   for _, p in ipairs(parts) do
     local info = M.part_info(p:match("([^/]+)$") or p)
     if info and info.kind ~= "zipspan" then
-      if info.index ~= last + 1 then return nil, "parte ausente: " .. tostring(last + 1) end
+      if info.index ~= last + 1 then return nil, string.format(L("parte ausente: %d"),last+1) end
       last = info.index
     elseif info and info.kind == "zipspan" then
-      if info.index ~= last + 1 then return nil, "parte ausente: " .. tostring(last + 1) end
+      if info.index ~= last + 1 then return nil, string.format(L("parte ausente: %d"),last+1) end
       last = info.index
     end
   end
   if group_kind == "zipspan" and not U.exists(first) then
-    return nil, "arquivo ZIP final ausente"
+    return nil, L("arquivo ZIP final ausente")
   end
   return first, parts
 end

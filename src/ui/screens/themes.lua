@@ -62,9 +62,13 @@ function S:draw()
       -- O selo EM USO ocupa a direita da segunda linha. Reservar a largura
       -- antes de escrever "Incluso/Instalado • versão" para impedir sobreposicao.
       local active=th.id==Themes.current
-      local sub_w=active and lw-134 or lw-66
+      local badge=L("EM USO")
+      local badge_font=T.base_font(T.f.small)
+      local badge_w=badge_font:getWidth(badge)+12
+      local badge_x=lx+lw-8-badge_w
+      local sub_w=active and math.max(0,badge_x-lx-62) or lw-66
       G.text_fit(T.f.small,sub,lx+56,y+31,sub_w,T.c.faint)
-      if active then G.tag(L("EM USO"),lx+lw-70,y+32,T.c.green,T.c.bg0,T.f.pix8) end
+      if active then G.tag(badge,badge_x,y+30,T.c.green,T.c.bg0,badge_font) end
     else
       G.text_fit(T.f.bodyb,L("BAIXAR NOVOS TEMAS"),lx+16,y+10,lw-28,on and T.c.text or T.c.dim)
       G.text_fit(T.f.small,L("Catálogo online e atualização"),lx+16,y+32,lw-28,T.c.faint)
@@ -80,6 +84,11 @@ function S:draw()
     if img then
       lg.setColor(1,1,1,1);lg.draw(img,px+12,py+12,0,iw/img:getWidth(),ih/img:getHeight())
       G.frame(px+12,py+12,iw,ih,T.c.line,0)
+      if th.builtin and require("lib.i18n").lang~="pt-BR" then
+        local lab=L("Prévia em português")
+        G.rect(px+12,py+12+ih-20,iw,20,T.c.bg0,0,.9)
+        G.text(T.f.small,lab,px+12,py+12+ih-17,T.c.text,"center",iw)
+      end
     else
       G.rect(px+12,py+12,iw,ih,T.c.bg0,4)
       G.text(T.f.small,L("Sem pré-visualização"),px+12,py+12+ih/2-6,T.c.faint,"center",iw)

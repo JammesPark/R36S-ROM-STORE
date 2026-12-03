@@ -8,8 +8,20 @@ local function set(s) local t={} for k in s:gmatch("%S+") do t[k]=true end retur
 local partial=set("psp n64 nds dreamcast saturn 3do amigacd32")
 local blocked=set("ps2 gamecube gc wii wiiu switch ps3 ps4 xbox xbox360 3ds vita psvita")
 local baseline=set("gb gbc gba nes snes megadrive mastersystem gamegear atari2600 pcengine psx neogeo cps1 cps2 cps3 mame")
-M.labels={compatible=L("Compatível"),experimental=L("Parcial"),incompatible=L("Incompatível"),unverified=L("Não identificado")}
-M.filters={compatible=L("Compatíveis"),recommended=L("Compatíveis e parciais"),all=L("Todos os sistemas")}
+M.labels={}
+M.filters={}
+function M.relocalize()
+  M.labels.compatible=L("Compatível")
+  M.labels.experimental=L("Parcial")
+  M.labels.incompatible=L("Incompatível")
+  M.labels.unverified=L("Não identificado")
+  M.filters.compatible=L("Compatíveis")
+  M.filters.recommended=L("Compatíveis e parciais")
+  M.filters.all=L("Todos os sistemas")
+  -- Cached reasons are localized; keep hardware detection but rebuild the reasons.
+  M.cache={}
+end
+M.relocalize()
 function M.classify(id,e)
   id=canonical(id);e=e or {}
   local soc=tostring(e.soc or ""):lower()

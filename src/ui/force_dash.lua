@@ -409,8 +409,8 @@ local function show_recent(self)
     App.push("details",{port=item.port})
   else
     App.toast(self.fn_tab=="breve" and
-      "Ainda não existem ports anunciados." or
-      "Nenhum port novo com data cadastrada.", "info")
+      L("Ainda não existem ports anunciados.") or
+      L("Nenhum port novo com data cadastrada."), "info")
   end
 end
 function M.action(S,self,act)

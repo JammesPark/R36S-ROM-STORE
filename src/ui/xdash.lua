@@ -40,6 +40,11 @@ local LINKS = {
 local PX,PY,PW,PH=14,54,182,382
 local RX,RW=208,418
 local TY,TW,TH,TG=88,134,108,8
+local function reflow()
+  local extra=math.max(0,(T.H or 480)-480)
+  PH=382+extra
+  TH=108+math.floor(extra/3)
+end
 local function hero(S,self)
   return self.featured and self.featured[self.feat_i or 1]
 end
@@ -79,21 +84,22 @@ local function draw_guide(S,self)
   G.rect(PX,PY,PW,PH,T.c.bg1,8,.94)
   G.text_fit(T.f.bodyb,U.upper(I18N.tr(L("Em destaque"))),x,y,PW-20,T.c.accent)
   local p=hero(S,self)
-  local cx,cy,cw,ch=PX+13,PY+34,PW-26,202
+  local extra=math.max(0,(T.H or 480)-480)
+  local cx,cy,cw,ch=PX+13,PY+34,PW-26,202+extra
   if p then
-    G.cover(Covers.get(p),p,cx,cy,cw,ch,Covers.is_loading(p),App.t,{borderless=true,stretch=true})
-    G.text_fit(T.f.bodyb,p.name,x,cy+208,PW-20,T.c.text)
-    G.text_fit(T.f.small,p.category or "",x,cy+227,PW-20,T.c.dim)
+    G.cover(Covers.get(p),p,cx,cy,cw,ch,Covers.is_loading(p),App.t,{borderless=true,stretch=extra==0})
+    G.text_fit(T.f.bodyb,p.name,x,cy+208+extra,PW-20,T.c.text)
+    G.text_fit(T.f.small,p.category or "",x,cy+227+extra,PW-20,T.c.dim)
   else
     G.rect(cx,cy,cw,ch,T.c.bg2,4)
     Icons.draw("games",cx+cw/2-14,cy+ch/2-14,T.c.faint,28/24)
-    G.text_fit(T.f.small,L("Nenhum destaque no momento"),x,cy+208,PW-20,T.c.dim)
+    G.text_fit(T.f.small,L("Nenhum destaque no momento"),x,cy+208+extra,PW-20,T.c.dim)
   end
   if on_zone and self.xd_left==1 then
-    G.frame(PX+4,PY+4,PW-8,276,T.style.focus or T.c.accent,6,2)
+    G.frame(PX+4,PY+4,PW-8,276+extra,T.style.focus or T.c.accent,6,2)
   end
   -- Mesmo estado e totais reais usados pelo painel da Pulse Edition.
-  local ay=PY+282
+  local ay=PY+282+extra
   G.rect(x,ay-5,PW-20,1,T.c.line)
   G.text_fit(T.f.bodyb,L("Catálogo"),x,ay,PW-20,T.c.text)
   local online=Catalog.online_verified and Catalog.remote_state=="ok"
@@ -123,12 +129,13 @@ local function draw_shortcuts(self,x,y,on)
   G.text_fit(T.f.bodyb,L("Atalhos"),x+9,y+5,TW-18,T.c.accent)
   for j,it in ipairs(LINKS) do
     local selected=on and self.xd_shortcut==j
-    local ly=y+24+(j-1)*26
+    local step=26+math.floor((TH-108)/3)
+    local ly=y+24+(j-1)*step
     G.rect(x+6,ly,TW-12,24,selected and fc or T.c.bg1,4)
     if not selected then G.frame(x+6,ly,TW-12,24,T.c.line,4,1) end
     local c=selected and T.c.bg0 or T.c.dim
     Icons.draw(it.icon,x+11,ly+4,c,16/24)
-    local lab=I18N.tr(it.label)
+    local lab=it.id=="downloads" and L("Downloads") or it.id=="favorites" and L("Favoritos") or L("Instalados")
     if it.id=="downloads" then
       local D=require("core.downloads")
       local n=(D.active() and 1 or 0)+D.waiting_count()
@@ -163,8 +170,8 @@ local function draw_tiles(S, self)
     end
     local ic = on and T.c.bg0 or T.c.text
     Icons.draw(it.icon, x + TW / 2 - 17, y + 14, ic, 34 / 24)
-    local lab = U.upper(I18N.tr(it.label))
-    local f, ls, lh = G.fit_lines(T.f.bodyb, lab, TW - 16, 2 * T.base_font(T.f.bodyb):getHeight())
+    local lab = I18N.upper(it.id=="tools" and L("Utilidades e Ferramentas") or it.id=="esthemes" and L("Temas Store") or it.label)
+    local f, ls, lh = G.fit_lines(T.f.bodyb, lab, TW - 16, 2 * T.base_font(T.f.bodyb):getHeight(), true)
     local ly = y + TH - 10 - #ls * lh
     for k, l in ipairs(ls) do G.text(f, l, x + 10, ly + (k - 1) * lh, ic) end
     end
@@ -172,8 +179,12 @@ local function draw_tiles(S, self)
 end
 
 function XD.draw(S,self)
+  reflow()
   self.xd_zone=self.xd_zone or "right"
-  self.xd_tiles=self.xd_tiles or tiles()
+  if not self.xd_tiles or self.xd_lang~=I18N.lang then
+    self.xd_tiles=tiles()
+    self.xd_lang=I18N.lang
+  end
   self.xd_right=math.max(1,math.min(#self.xd_tiles,self.xd_right or 1))
   self.xd_left=1
   self.xd_shortcut=math.max(1,math.min(#LINKS,self.xd_shortcut or 1))
@@ -194,7 +205,10 @@ end
 
 function XD.action(S,self,act)
   self.xd_zone=self.xd_zone or "right"
-  self.xd_tiles=self.xd_tiles or tiles()
+  if not self.xd_tiles or self.xd_lang~=I18N.lang then
+    self.xd_tiles=tiles()
+    self.xd_lang=I18N.lang
+  end
   self.xd_right=math.max(1,math.min(#self.xd_tiles,self.xd_right or 1))
   self.xd_left=1
   self.xd_shortcut=math.max(1,math.min(#LINKS,self.xd_shortcut or 1))

@@ -1,3 +1,4 @@
+local L=require("lib.i18n").L
 -- R36S ROM STORE: versao modificada em 2026-11-15. GPL-3.0.
 -- Base: R36S PORT HUB, por Lag do Lira (creditos em NOTICE.md).
 -- =============================================================================
@@ -121,7 +122,7 @@ end
 function E.ensure()
   local dir = C.PORTS_DIR:gsub("/+$", "")
   -- Only advertise artwork actually located in the current channel folder.
-  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/cover.png") then return nil, "capa ausente em " .. dir .. "/" .. APP_FOLDER .. "/cover.png" end
+  if not U.file_size(dir .. "/" .. APP_FOLDER .. "/cover.png") then return nil, L("capa ausente em ") .. dir .. "/" .. APP_FOLDER .. "/cover.png" end
   local path = dir .. "/gamelist.xml"
   local text = U.read_file(path)
   local out, what
@@ -207,16 +208,16 @@ function E.ensure()
         if not x then break end
         a,p0=x,x+1
       end
-      if not a then return nil,"gamelist.xml sem </gameList>" end
+      if not a then return nil,L("gamelist.xml sem </gameList>") end
       out=text:sub(1,a-1):gsub("[ \t]*$","")..entry(nl)..text:sub(a)
       what="added"
     end
     -- copia de seguranca (so uma vez)
     local bak = path .. ".r36sbr.bak"
-    if not U.file_size(bak) and not U.write_file(bak, text) then return nil, "não foi possível salvar backup de gamelist.xml" end
+    if not U.file_size(bak) and not U.write_file(bak, text) then return nil, L("não foi possível salvar backup de gamelist.xml") end
   end
   local tmp = path .. ".r36sbr.tmp"
-  if not U.write_file(tmp, out) then return nil, "sem permissão de escrita em " .. dir end
+  if not U.write_file(tmp, out) then return nil, L("sem permissão de escrita em ") .. dir end
   local ok, err = os.rename(tmp, path)
   if not ok then os.remove(tmp); return nil, tostring(err) end
   return what
@@ -247,7 +248,7 @@ local function save_list(old_text, out, dir)
     if not U.file_size(bak) then U.write_file(bak, old_text) end
   end
   local tmp = path .. ".r36sbr.tmp"
-  if not U.write_file(tmp, out) then return nil, "sem permissão de escrita em " .. (dir or C.PORTS_DIR) end
+  if not U.write_file(tmp, out) then return nil, L("sem permissão de escrita em ") .. (dir or C.PORTS_DIR) end
   local ok, err = os.rename(tmp, path)
   if not ok then os.remove(tmp); return nil, tostring(err) end
   return true
@@ -334,7 +335,7 @@ local function write_entry(p, script, rel_img, dir)
         if not x then break end
         a, p0 = x, x + 1
       end
-      if not a then return nil, "gamelist.xml sem </gameList>" end
+      if not a then return nil, L("gamelist.xml sem </gameList>") end
       out = text:sub(1, a - 1):gsub("[ \t]*$", "") .. new_entry(nl) .. text:sub(a)
       mode = "added"
     end
@@ -354,7 +355,7 @@ function E.add_port(p, entries, cover_file, ports_dir)
     if n:lower():match("%.sh$") then scripts[#scripts + 1] = n
     elseif U.is_dir(dir .. "/" .. n) then folders[#folders + 1] = n end
   end
-  if #scripts == 0 then return nil, "port sem script .sh" end
+  if #scripts == 0 then return nil, L("port sem script .sh") end
   local slug = U.slug(p.id or p.name or scripts[1])
   -- 1) capa do catalogo, copiada para junto do port
   local rel, abs_img
@@ -363,7 +364,7 @@ function E.add_port(p, entries, cover_file, ports_dir)
     local sub = (#folders == 1) and folders[1] or "images"
     if sub == "images" then U.exec_ok("mkdir -p " .. U.shq(dir .. "/images")) end
     abs_img = dir .. "/" .. sub .. "/" .. slug .. "-cover." .. ext
-    if not copy_file(cover_file, abs_img) then return nil, "não foi possível copiar a capa" end
+    if not copy_file(cover_file, abs_img) then return nil, L("não foi possível copiar a capa") end
     rel = "./" .. sub .. "/" .. slug .. "-cover." .. ext
   else
     -- 2) imagem que o proprio port trouxe
@@ -373,7 +374,7 @@ function E.add_port(p, entries, cover_file, ports_dir)
       end
     end
   end
-  if not rel then return nil, "sem capa" end
+  if not rel then return nil, L("sem capa") end
   local done = {}
   for _, sc in ipairs(scripts) do
     local info, err = write_entry(p, sc, rel, dir)

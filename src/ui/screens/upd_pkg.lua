@@ -120,7 +120,7 @@ function S:draw()
     G.text(T.f.small, L("Backup da versão anterior: ") .. tostring(res.backup), x, y + 176, T.c.dim, "center", w)
     G.text(T.f.body, L("Reinicie o app para usar a nova versão. Se ela não abrir, a anterior volta sozinha."), x + 30, y + 206, T.c.text, "center", w - 60)
     hints = { { "a", L("Reiniciar o app agora") } }
-    if Manager.has_notes(res) then table.insert(hints, 2, { "y", L("Novidades") }) end
+    -- Notes are shown on the next boot, never load a screen after the swap.
     if self.left then table.insert(hints, #hints, { "x", L("Excluir arquivo") }) end
   elseif st == "error" then
     G.text(T.f.pix16, L("NÃO FOI POSSÍVEL ATUALIZAR"), x, y + 90, T.c.red, "center", w)
@@ -218,7 +218,7 @@ function S:action(act)
     return
   end
   local notes = (st == "done" and Manager.job and Manager.job.result) or (st == "report" and self.report) or nil
-  if act == "y" and notes and Manager.has_notes(notes) then
+  if st == "report" and act == "y" and notes and Manager.has_notes(notes) then
     App.push("upd_notes", { to = notes.version or notes.to, to_label = notes.label or notes.version_label or notes.to_label,
       description = notes.description, changes = notes.changes, fixes = notes.fixes })
     return
@@ -231,7 +231,7 @@ function S:action(act)
     end
     -- os arquivos do hub foram trocados: continuar usando o app sem reiniciar
     -- faz ele fechar com erro ao abrir uma tela ou tarefa nova
-    if act == "a" or act == "b" then require("ui.screens.updmgr").restart_app() end
+    if act == "a" or act == "b" then Manager.restart_app() end
     return
   end
   if act == "b" then App.pop()

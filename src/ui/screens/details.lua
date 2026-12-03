@@ -62,6 +62,7 @@ function S:calc_size()
 end
 
 function S:layout()
+  DH=196+math.max(0,T.H-480); NH=182+math.max(0,T.H-480)
   local p = self.port
   self:calc_size()
   local LN = {}
@@ -223,7 +224,7 @@ function S:draw()
   G.text_fit(T.f.small, stt, DX + 16, sy, DW - 16, stc)
   local found, by = Manifest.found(p)
   if found then
-    local where = (by == "hub" and L("Instalado pelo hub: ") or L("Encontrado no console: ")) .. table.concat(found, ", ")
+    local where = (by == "hub" and L("Instalado pela loja: ") or L("Encontrado no console: ")) .. table.concat(found, ", ")
     G.text_fit(T.f.small, where, DX + 16, sy + 15, DW - 16, T.c.faint)
   end
 
@@ -374,7 +375,7 @@ function S:draw_neon()
   local cwid = (tw - 12) / 3
   local st = App.status(p)
   local stt
-  if p.builtin then stt = L("Ferramenta do hub")
+  if p.builtin then stt = L("Ferramenta da loja")
   elseif st == "installed" or RomInstalled.get(p) then stt = L("Instalado") .. (Manifest.installed_version(p) and (" (v" .. Manifest.installed_version(p) .. ")") or "")
   elseif st == "update" then stt = L("Atualização disponível")
   else stt = L("Não instalado") end
@@ -413,7 +414,7 @@ function S:draw_neon()
   local ly = cy + ch + 12
   local found, by = Manifest.found(p)
   if found then
-    G.text_fit(T.f.small, by == "hub" and L("Instalado pelo hub") or L("Encontrado no console"), cx, ly, cw, T.c.green)
+    G.text_fit(T.f.small, by == "hub" and L("Instalado pela loja") or L("Encontrado no console"), cx, ly, cw, T.c.green)
     ly = ly + 16
   end
   if p.requires_files then
@@ -424,7 +425,7 @@ function S:draw_neon()
   -- acoes
   local btns = self:neon_buttons()
   self.nbtn = U.clamp(self.nbtn or 1, 1, #btns)
-  local bx, by2 = 16, 396
+  local bx, by2 = 16, T.H-84
   local gap = 8
   local bw = (T.W - 32 - gap * (#btns - 1)) / #btns
   for i, b in ipairs(btns) do
@@ -477,7 +478,7 @@ function S:neon_action(act)
     if b.id == "open_rom" then
       App.toast(L("Instale a ROM antes de abrir."), "warn")
     elseif b.id == "start" then
-      App.toast(App.status(self.port) == "none" and L("Instale o port para poder iniciá-lo pelo hub.")
+      App.toast(App.status(self.port) == "none" and L("Instale o port para poder iniciá-lo pela loja.")
         or L("Não encontrei o script deste port na pasta de ports."), "warn")
     elseif b.id == "remove" then
       App.toast(L("Este port não está instalado."), "info")

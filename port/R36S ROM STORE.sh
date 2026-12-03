@@ -62,6 +62,8 @@ export XDG_DATA_HOME="$CONFDIR"
 export R36SBR_XDG_ORIG="$XDG_DATA_HOME_ORIG"
 [ -d "$controlfolder" ] && export R36SBR_PM_DIR="$controlfolder"
 export R36SBR_DIR="$GAMEDIR"
+export R36SBR_LD_ORIG="$BR_LD_ORIG"
+if [ -n "$BR_LD_SET" ]; then export R36SBR_LD_SET=1; else export R36SBR_LD_SET=0; fi
 export R36SBR_PORTS_DIR="$PORTSD"
 
 rm -f "$CONFDIR/.restart_es"
@@ -146,6 +148,14 @@ UPD_RETRY=0
 # O app pode pedir para abrir uma ferramenta externa (ex.: R36S Analog Tester).
 # Ela roda com o app fechado (tela e controles livres) e, ao sair dela,
 # o R36S ROM STORE abre de novo, na tela de onde a ferramenta foi chamada.
+# Espera limitada; nunca encerra outros processos do sistema.
+wait_display_free() {
+  i=0
+  while [ "$i" -lt 16 ] && command -v pgrep >/dev/null 2>&1 && pgrep -x 'retroarch|retroarch32|ppsspp|PPSSPPSDL|drastic|mupen64plus|flycast|duckstation|scummvm|dosbox|dosbox-pure|openbor|amiberry|hypseus|yabasanshiro|gzdoom|lzdoom|solarus-run|fake08|pico8_64|easyrpg-player|mednafen|melonDS|desmume|love' >/dev/null 2>&1; do
+    sleep 0.5; i=$((i + 1))
+  done
+  sleep 1
+}
 while true; do
 
   # versao recem-instalada: esta abertura precisa ser confirmada pelo app
@@ -185,6 +195,13 @@ while true; do
     mkdir -p "$GAMEDIR/logs"
     LOGF="$GAMEDIR/logs/erro_$(date +%Y%m%d_%H%M%S)_saida.txt"
     { echo "R36S ROM STORE - o aplicativo fechou com o codigo $LOVE_RC"; echo "Data: $(date)"; echo "Sistema: $CFW_NAME  Arquitetura: $DEVICE_ARCH";
+      if [ "$LOVE_RC" = 137 ]; then
+        echo "SIGKILL (137): external termination; out-of-memory is not confirmed."
+        echo "Memory snapshot after exit:"
+        grep -E "^(MemTotal|MemAvailable|MemFree|SwapTotal|SwapFree):" /proc/meminfo 2>/dev/null || :
+        echo "Kernel OOM counter (system-wide, not proof for this process):"
+        grep "^oom_kill " /proc/vmstat 2>/dev/null || :
+      fi
       echo "============================================================"; tail -n 200 "$GAMEDIR/log.txt"; } > "$LOGF" 2>/dev/null
     sed -i -E 's/(PASS |[Ss]enha[ =:]+|[Pp]assword[ =:]+|psk[ =:]+)[^ ]+/\1******/g' "$LOGF" 2>/dev/null
     echo "[launcher] Registro do erro salvo em $LOGF"
@@ -225,7 +242,9 @@ while true; do
         if [ -n "$BR_SDL_SET" ]; then export SDL_GAMECONTROLLERCONFIG="$BR_SDL_ORIG"; else unset SDL_GAMECONTROLLERCONFIG; fi
         bash -c "$GAME_CMD"
       )
-      echo "[launcher] Jogo encerrado (codigo $?); voltando ao R36S ROM STORE"
+      GAME_RC=$?
+      echo "[launcher] Jogo encerrado (codigo $GAME_RC); voltando ao R36S ROM STORE"
+      wait_display_free
       export R36SBR_RETURN="game|$GAME_SYS"
     fi
     continue
@@ -262,7 +281,9 @@ while true; do
         if [ -n "$BR_SDL_SET" ]; then export SDL_GAMECONTROLLERCONFIG="$BR_SDL_ORIG"; else unset SDL_GAMECONTROLLERCONFIG; fi
         bash "./$PORT_SH"
       )
-      echo "[launcher] Port encerrado (codigo $?); voltando ao R36S ROM STORE"
+      PORT_RC=$?
+      echo "[launcher] Port encerrado (codigo $PORT_RC); voltando ao R36S ROM STORE"
+      wait_display_free
       export R36SBR_RETURN="port|$PORT_ID"
     else
       echo "[launcher] Pedido de port ignorado (script invalido): $PORT_REQ"

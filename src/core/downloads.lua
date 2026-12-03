@@ -285,6 +285,7 @@ function D.on_finished(j)
   else
     e.state = "error"
     e.error = j.error
+    e.error_code, e.error_detail = j.error_code, j.error_detail
     pcall(function()
       require("core.netlog").add(L("Download: ") .. tostring(e.name), e.port and e.port.download_url, j.error)
     end)
@@ -394,6 +395,13 @@ function D.update_theme()
 end
 
 --- quantos itens finalizados (historico) existem
+function D.error_text(e)
+  if e.error_code and not e.from_history then
+    return require("core.installer").error_text(e.error_code,e.error_detail)
+  end
+  return require("lib.i18n").tr(e.error or L("Erro desconhecido."))
+end
+
 function D.history_count()
   local n = 0
   for _, e in ipairs(D.list) do

@@ -16,7 +16,8 @@ local Icons = require("ui.icons")
 local lg = love.graphics
 
 local S = {}
-local ROW_H, LIST_Y, VISIBLE = 92, 48, 4
+local ROW_H, LIST_Y = 92, 48
+local function visible() return 4+math.floor(math.max(0,(T.H or 480)-480)/(ROW_H+4)) end
 
 local STATE = {
   waiting = { "AGUARDANDO", T.c.dim }, downloading = { L("BAIXANDO"), T.c.accent2 },
@@ -31,8 +32,8 @@ function S:clamp()
   local n = #Downloads.list
   self.sel = U.clamp(self.sel, 1, math.max(1, n))
   if self.sel <= self.scroll then self.scroll = self.sel - 1 end
-  if self.sel > self.scroll + VISIBLE then self.scroll = self.sel - VISIBLE end
-  self.scroll = U.clamp(self.scroll, 0, math.max(0, n - VISIBLE))
+  if self.sel > self.scroll + visible() then self.scroll = self.sel - visible() end
+  self.scroll = U.clamp(self.scroll, 0, math.max(0, n - visible()))
 end
 
 function S:update() self:clamp() end
@@ -42,7 +43,7 @@ local function port_of(e) if e.section=="themes" then return nil end; return e.p
 
 --- linha de numeros reais da etapa atual / resultado final
 local function detail_line(e)
-  if e.state == "error" then return (e.error and (require("lib.i18n").tr(e.error):gsub("\n", " "))) or L("Erro desconhecido.") end
+  if e.state == "error" then return (require("core.downloads").error_text(e):gsub("\n", " ")) end
   if e.state == "cancelled" then return L("Cancelado") .. (e.date and (L(" em ") .. e.date) or "") end
   if e.state == "waiting" then return L("Na fila: começa quando a operação atual terminar.") end
   if e.state == "done" then
@@ -108,14 +109,14 @@ function S:draw()
   G.header(L("Downloads em segundo plano"), right)
   local list = Downloads.list
   if #list == 0 then
-    G.panel(12, LIST_Y + 4, T.W - 24, 380, { bg = T.c.bg1 })
-    G.text(T.f.pix16, L("NENHUM DOWNLOAD"), 12, LIST_Y + 150, T.c.dim, "center", T.W - 24)
-    G.text(T.f.body, L("Downloads, extrações e instalações feitos pelo hub aparecem aqui.\nPressione START em qualquer tela para voltar a esta central."),
-      30, LIST_Y + 180, T.c.faint, "center", T.W - 60)
+    G.panel(12, LIST_Y + 4, T.W - 24, 380+math.max(0,(T.H or 480)-480), { bg = T.c.bg1 })
+    G.text(T.f.pix16, L("NENHUM DOWNLOAD"), 12, LIST_Y + 150+math.floor(math.max(0,(T.H or 480)-480)/2), T.c.dim, "center", T.W - 24)
+    G.text(T.f.body, L("Downloads, extrações e instalações feitos pela loja aparecem aqui.\nPressione START em qualquer tela para voltar a esta central."),
+      30, LIST_Y + 180+math.floor(math.max(0,(T.H or 480)-480)/2), T.c.faint, "center", T.W - 60)
     G.hints({ { "b", L("Voltar") } })
     return
   end
-  for i = self.scroll + 1, math.min(#list, self.scroll + VISIBLE) do
+  for i = self.scroll + 1, math.min(#list, self.scroll + visible()) do
     local e = list[i]
     local y = LIST_Y + 4 + (i - self.scroll - 1) * (ROW_H + 4)
     local on = i == self.sel
@@ -138,11 +139,13 @@ function S:draw()
     G.text_fit(T.f.small, e.op or Downloads.op_label(nil, e.section), tx, y + 23, T.W - 230, T.c.faint)
     -- estado + porcentagem real
     local pct = Downloads.percent(e)
-    local lbl = pct and e.job and (st[1] .. " — " .. pct .. "%") or st[1]
+    local status = require("lib.i18n").tr(st[1])
+    local lbl = pct and e.job and (status .. " — " .. pct .. "%") or status
     G.text(T.f.pix8, lbl, T.W - 26 - T.f.pix8:getWidth(lbl), y + 9, c)
     -- selo INSTALADO so depois da instalacao concluida e validada
     if e.state == "done" and p and (e.op or ""):find("instala") and App.status(p) ~= "none" then
-      G.tag(L("INSTALADO"), T.W - 26 - T.f.pix8:getWidth("INSTALADO") - 12, y + 24, T.c.green, T.c.bg0)
+      local label = L("INSTALADO")
+      G.tag(label, T.W - 26 - T.f.pix8:getWidth(label) - 12, y + 24, T.c.green, T.c.bg0)
     end
     -- barra da etapa atual
     if e.job then
@@ -156,10 +159,10 @@ function S:draw()
     end
   end
   -- barra de rolagem
-  if #list > VISIBLE then
-    local track = VISIBLE * (ROW_H + 4) - 4
-    local h = math.max(20, track * VISIBLE / #list)
-    G.rect(T.W - 8, LIST_Y + 4 + (track - h) * (self.scroll / (#list - VISIBLE)), 3, h, T.c.accent2, 1, 0.7)
+  if #list > visible() then
+    local track = visible() * (ROW_H + 4) - 4
+    local h = math.max(20, track * visible() / #list)
+    G.rect(T.W - 8, LIST_Y + 4 + (track - h) * (self.scroll / (#list - visible())), 3, h, T.c.accent2, 1, 0.7)
   end
   local sel = list[self.sel]
   local hints = { { "dpad", L("Navegar") } }
@@ -184,7 +187,7 @@ function S:information(e)
   local function add(label,fn) buttons[#buttons+1]={label=L(label),fn=fn} end
   local screen,params=Downloads.target(e,Catalog)
   if screen then
-    add(screen=="files" and "Abrir gerenciador de arquivos" or screen=="bios" and "Abrir BIOS" or screen=="pmmanager" and "Abrir PortMaster" or "Abrir detalhes",function() App.push(screen,params) end)
+    add(screen=="files" and L("Abrir gerenciador de arquivos") or screen=="bios" and "Abrir BIOS" or screen=="pmmanager" and "Abrir PortMaster" or "Abrir detalhes",function() App.push(screen,params) end)
   elseif not e.job and e.state~="waiting" then
     body[#body+1]=L("Origem indisponível no catálogo atual.")
   end
@@ -206,7 +209,7 @@ function S:information(e)
         buttons={{label=L("TIRAR DA FILA"),fn=function() if e.state=="waiting" then Downloads.cancel(e) end end},{label=L("VOLTAR")}},sel=2})
     end)
   elseif screen=="details" or screen=="esthemes" then
-    add("Baixar novamente",function()
+    add(L("Baixar novamente"),function()
       if Downloads.pending(e.pid) then App.toast(L("Já está na Central de Downloads."),"warn");return end
       local dest,arg=Downloads.target(e,Catalog)
       if dest=="details" then App.install(arg.port,{})

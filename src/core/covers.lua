@@ -19,6 +19,19 @@ end
 
 function Covers.begin_frame() Covers.decode_budget=2 end
 function Covers.set_online(online) Covers.online=online end
+-- Release only decoded in-memory images, never disk cache or ROM data.
+function Covers.memory_pressure(active)
+  Covers.memory_limit=active and math.min(12,C.COVER_CACHE_MAX) or nil
+  if active then
+    while #Covers.order>math.min(12,C.COVER_CACHE_MAX) do
+      local old=table.remove(Covers.order,1)
+      local img=Covers.mem[old]
+      if img and img.release then img:release() end
+      Covers.mem[old]=nil
+      if Covers.state[old]=="ready" then Covers.state[old]="disk" end
+    end
+  end
+end
 
 function Covers.init()
   love.filesystem.createDirectory(Covers.dir)
@@ -39,7 +52,7 @@ local function touch(key)
     if k == key then table.remove(Covers.order, i); break end
   end
   table.insert(Covers.order, key)
-  while #Covers.order > C.COVER_CACHE_MAX do
+  while #Covers.order > (Covers.memory_limit or C.COVER_CACHE_MAX) do
     local old = table.remove(Covers.order, 1)
     local img = Covers.mem[old]
     if img and img.release then img:release() end

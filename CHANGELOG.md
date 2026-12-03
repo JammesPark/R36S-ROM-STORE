@@ -1,11 +1,24 @@
 # Histórico de versões
 
+## [0.7.9-beta] - 2026-12-02
+
+- Adaptação automática para telas quadradas como R36S Plus 720x720, com melhor aproveitamento dos painéis e preservação de 640x480 e widescreen.
+- Recuperação segura do download do pacote BIOS em 100%, com prazo de conclusão, retomada e validação do arquivo compactado e MD5 quando disponível.
+- Revisão dos quatro idiomas (português, inglês, espanhol e russo), mensagens dinâmicas e ajustes Pulse/Matrix.
+- Novas tentativas de catálogo após falhas transitórias de DNS, proteção do cache de capas em baixa memória e diagnóstico adicional de encerramentos 137.
+- 320 capturas e regressões automatizadas aprovadas; testes físicos em AeUX e R36S Plus e captura/transmissão no novo layout ainda pendentes.
+
 ## [0.7.8-beta] - 2026-12-01
 
-- Corrige a proporção e a centralização em painéis rotacionados e reconhece o modelo AISLPC RG52 Mini, preservando telas quadradas e o layout 640x480.
-- Corrige mensagens de instalação de ROMs, textos de busca e novidades nos quatro idiomas; remove o atalho duplicado da Temas Store em Aparência.
-- Adiciona seleção do mecanismo de download: normal, automático, Aria2 com duas ou quatro conexões quando instalado no sistema, com retorno seguro ao cURL/Wget.
-- Preserva a recuperação de downloads e as validações da versão anterior. Testes físicos de resolução e do Aria2 ainda necessários; o executável Aria2 não está incluído.
+- Experimental: retomada limitada sem aceitar respostas curtas persistentes, proteção contra atalhos/executáveis em ROMs, diagnóstico HTTPS e recursos, recuperação de serviços após reconexão, telas sob demanda e limpeza conservadora de temporários do catálogo.
+
+- Experimental: ambiente original dos downloads, nova tentativa IPv4 no catálogo, diagnóstico de origem e duração, recuperação limitada de respostas curtas, detecção alternativa do 7-Zip e espera limitada ao retornar de jogos (baseado nas correções do Lira 0.5.6).
+
+- Corrige proporção e centralização em painéis rotacionados (RG52 Mini e outros), preservando compensação de telas quadradas e identificação por modelo informado.
+
+- Experimental: seleção de downloader de ROMs grandes, Aria2 do sistema (2 ou 4 conexões), isolamento de arquivos segmentados e retorno ao cURL/Wget.
+
+- Corrige mensagens de instalação de ROMs.
 
 ## [0.7.7-beta] - 2026-12-01
 

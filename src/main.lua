@@ -174,18 +174,18 @@ function App.refresh_catalog(user_initiated, on_done)
   local started = Catalog.refresh_remote(function(ok, msg, changed)
     if changed then App.on_catalog_changed() end
     if not ok and #Catalog.ports > 0 then
-      msg = "Sem atualização online; catálogo local preservado."
+      msg = L("Sem atualização online; catálogo local preservado.")
     end
     if ok then Covers.retry_failed() end
     if on_done then on_done(ok, msg)
     elseif user_initiated then App.toast(msg, ok and "ok" or "warn") end
   end)
   if not started then
-    local msg = "Catálogo já está sendo verificado."
+    local msg = L("Catálogo já está sendo verificado.")
     if on_done then on_done(false, msg)
     elseif user_initiated then App.toast(msg, "info") end
   elseif user_initiated and not on_done then
-    App.toast("Verificando catálogo online...", "info")
+    App.toast(L("Verificando catálogo online..."), "info")
   end
 end
 
@@ -698,6 +698,11 @@ local function take_screenshot()
 end
 
 local function on_action(act)
+  -- After commit, do not open new screens from the replaced archive.
+  if UpdMgr.restart_needed and not App.dialog then
+    if act == "a" or act == "b" or act == "start" then UpdMgr.restart_app() end
+    return
+  end
   -- FN: print da tela em qualquer situacao (nao interfere em nada)
   if act == "shot" then
     -- Teste de controles ao vivo: o FN tambem e testado (sem print)
@@ -743,6 +748,14 @@ end
 ---------------------------------------------------------------------------
 function App.configure_display(width, height)
   local changed = Display.detect(lg, love.window, width, height)
+  if T.W~=Display.logical_w or T.H~=Display.logical_h then
+    T.W,T.H=Display.logical_w,Display.logical_h
+    if App.canvas then if App.canvas.release then pcall(App.canvas.release,App.canvas) end;App.canvas=nil end
+    if G.bg then G.build_background() end
+    for _,screen in ipairs(App.stack or {}) do
+      if screen.layout then screen:layout() end
+    end
+  end
   if Display.needs_canvas() then
     if not App.canvas then
       local ok, canvas = pcall(lg.newCanvas, T.W, T.H)
@@ -750,7 +763,7 @@ function App.configure_display(width, height)
         App.canvas = canvas
         App.canvas:setFilter("linear", "linear")
       else
-        U.log("video: canvas indisponivel; usando escala direta 640x480", tostring(canvas))
+        U.log("video: canvas indisponivel; usando escala direta",T.W.."x"..T.H,tostring(canvas))
       end
     end
   elseif App.canvas then
@@ -763,7 +776,7 @@ function App.configure_display(width, height)
       "SDL", Display.width .. "x" .. Display.height, "via", Display.source,
       "escala SDL", string.format("%.3fx%.3f",Display.scale_x,Display.scale_y),
       "viewport", string.format("%.1f,%.1f",Display.x,Display.y),
-      "layout", T.W .. "x" .. T.H)
+      "layout", T.W .. "x" .. T.H, "preset", Display.layout)
   end
 end
 
@@ -778,7 +791,9 @@ function love.load(args)
   T.load()
   G.build_background()
   local theme_warn = require("core.themes").init()   -- ultimo tema escolhido (ou o padrao)
-  for _, n in ipairs(SCREEN_NAMES) do App.screens[n] = require("ui.screens." .. n) end
+  -- Keep screens resident: a live OTA replaces game.love on disk.
+  -- PhysFS may still use offsets from the old archive until process restart.
+  for _,n in ipairs(SCREEN_NAMES) do App.screens[n]=require("ui.screens."..n) end
   Input.handler = on_action
 
   -- O SDL2/KMSDRM escolhe o modo fisico; a STORE detecta o tamanho real,
@@ -798,6 +813,7 @@ function love.load(args)
       Stream.on_notify = function(text, kind) App.toast(text, kind) end
       Recorder.on_notify = function(text, kind) App.toast(text, kind) end
       os.execute("mkdir -p " .. U.shq(C.TMP_DIR) .. " 2>/dev/null")
+      pcall(require("core.temp_cleanup").run,C.APP_DIR,love.filesystem.getSaveDirectory())
       -- restos de instalacoes interrompidas (ex.: console desligado no meio)
       os.execute("rm -rf " .. U.shq(C.TMP_DIR) .. "/job_* " .. U.shq(C.TMP_DIR) .. "/runtimes_job 2>/dev/null")
       pcall(Runtimes.recover)
@@ -843,12 +859,13 @@ function love.load(args)
     -- avisos da abertura: so depois do aviso importante (nao cobrem o botao dele)
     App.boot_toasts = {}
     if App.catalog_load_error then
-      App.boot_toasts[#App.boot_toasts + 1] = { "Catálogo próprio indisponível: " .. tostring(App.catalog_load_error), "warn" }
+      App.boot_toasts[#App.boot_toasts + 1] = { L("Catálogo próprio indisponível: ") .. tostring(App.catalog_load_error), "warn" }
     end
     -- aviso de versao nova no alto da tela inicial (consulta leve em segundo plano)
     require("core.updnotice").start()
     -- Atualizacao do catalogo proprio em segundo plano; nao e OTA do sistema.
     if not os.getenv("R36SBR_AUTOTEST") and not os.getenv("R36SBR_INSTALLTEST") then
+      App.net_services_ready=true
       App.refresh_catalog(false)
     end
     -- atualizacao: confirma a versao nova (o app abriu) ou conclui uma recuperacao
@@ -1135,22 +1152,11 @@ function App.set_language(id)
   if not I18N.valid(id) then return end
   I18N.set(id)
   Prefs.set("language", id)
-  -- nomes ja montados (categorias do catalogo, ferramentas integradas) passam
-  -- para o novo idioma; nomes de jogos nao sao tocados
-  local function reloc(list, fields)
-    for _, it in ipairs(list or {}) do
-      for _, f in ipairs(fields) do
-        if type(it[f]) == "string" then it[f] = I18N.tr(it[f]) end
-      end
-    end
-  end
-  local Cats = require("core.categories")
-  reloc(Catalog.ports, { "category" })
-  reloc(Catalog.categories, { "name", "short" })
-  reloc(Cats.SECTIONS, { "name", "short" })
-  reloc(Cats.LIST, { "name" })
-  reloc(Cats.TEST_TYPES, { "name", "short" })
-  reloc(require("core.tools").LIST, { "name", "short", "category", "size_label" })
+  local Cats=require("core.categories")
+  Cats.relocalize()
+  require("core.tools").relocalize()
+  Catalog.relocalize()
+  require("core.rom_compat").relocalize()
   for _, s in ipairs(App.stack) do
     if s.on_language then pcall(s.on_language, s)
     elseif s.layout then pcall(s.layout, s) end
@@ -1159,10 +1165,19 @@ function App.set_language(id)
 end
 
 function love.update(dt)
+  if App.quitting then return end
+  if UpdMgr.restart_needed then Input.update(math.min(dt,0.1)); return end
   dt = math.min(dt, 0.1)
   App.t = App.t + dt
   -- Resolution trial watchdog runs even if another screen overlays the selector.
   if App.resolution_trial then App.resolution_trial:update() end
+  local resources=require("core.resource_monitor")
+  resources.update()
+  local low=resources.low_memory()
+  if low~=App.memory_pressure then
+    App.memory_pressure=low;Covers.memory_pressure(low)
+    if low then collectgarbage("step",128) end
+  end
   Clock.tick()   -- diferenca para UTC do sistema (fuso/horario de verao), a cada 10 min
   Input.update(dt)
   Fetcher.update()
@@ -1171,7 +1186,31 @@ function love.update(dt)
     App.cover_net_next=App.t+1
     local network = require("core.net").current()
     if network then
-      if App.cover_net_connected == false and network.connected then Covers.retry_failed() end
+      if App.cover_net_connected == false and network.connected then
+        Covers.retry_failed()
+        if App.net_services_ready then
+          if Catalog.remote_state ~= "loading" and (Catalog.remote_state == "failed" or not Catalog.online_verified) then
+            App.refresh_catalog(false)
+          end
+          require("core.updnotice").reconnect()
+        end
+      end
+      -- DNS can recover while Wi-Fi stays associated. Retry only transient
+      -- network failures, with a bounded backoff, without discarding local data.
+      local reason=tostring(Catalog.remote_error or "")
+      local retryable=reason:match("rc=6%f[%D]") or reason:match("rc=5%f[%D]") or reason:match("rc=7%f[%D]") or reason:match("rc=28%f[%D]") or reason:match("rc=1%f[%D]")
+      if network.connected and App.net_services_ready and Catalog.remote_state=="failed" and retryable and not App.autotest then
+        App.catalog_retry_count=App.catalog_retry_count or 0
+        if App.catalog_retry_count<3 then
+          App.catalog_retry_at=App.catalog_retry_at or (App.t+30*2^App.catalog_retry_count)
+          if App.t>=App.catalog_retry_at then
+            App.catalog_retry_count=App.catalog_retry_count+1;App.catalog_retry_at=nil
+            App.refresh_catalog(false)
+          end
+        end
+      elseif Catalog.online_verified and Catalog.remote_state=="ok" or not network.connected then
+        App.catalog_retry_at=nil;App.catalog_retry_count=0
+      end
       App.cover_net_connected = network.connected
       Covers.set_online(network.connected)
     end
@@ -1238,6 +1277,7 @@ function love.update(dt)
   Recorder.update()
   Update.update()
   UpdMgr.update()
+  if UpdMgr.restart_needed then return end
   maybe_show_update_popup()
   -- Separate theme notice, never enables application OTA.
   local cur=App.current()

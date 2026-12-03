@@ -108,7 +108,7 @@ function S:build()
     self.lines=t;self:wrap();return
   end
   if not r then
-    add(L("Ferramenta integrada ao hub: não depende de requisitos externos."), "dim")
+    add(L("Ferramenta integrada à loja: não depende de requisitos externos."), "dim")
     self.lines = t; self:wrap(); return
   end
 
@@ -136,8 +136,8 @@ function S:build()
   kv(L("Necessários"), #need > 0 and table.concat(need, ", ") or L("nenhum informado"))
   kv(L("Já instalados"), #have > 0 and table.concat(have, ", ") or L("nenhum"))
   kv(L("Ausentes"), #miss > 0 and table.concat(miss, ", ") or L("nenhum"), #miss > 0 and "yellow" or "text")
-  if #miss > 0 then add(L("O hub não instala dependências automaticamente. Runtimes do PortMaster podem ser atualizados em Configurações → Downloads e atualizações → Atualizar runtimes."), "dim", 1) end
-  if p.requires_files then add(L("Este port precisa dos arquivos do jogo original (não verificados pelo hub)."), "yellow", 1) end
+  if #miss > 0 then add(L("A loja não instala dependências automaticamente. Runtimes do PortMaster podem ser atualizados em Configurações → Downloads e atualizações → Atualizar runtimes."), "dim", 1) end
+  if p.requires_files then add(L("Este port precisa dos arquivos do jogo original (não verificados pela loja)."), "yellow", 1) end
   add("")
 
   -- espaco
@@ -178,7 +178,7 @@ function S:build()
     compatible = L("Todos os requisitos informados foram comparados e atendidos."),
     experimental = L("Nenhuma incompatibilidade concreta foi encontrada, mas algo ainda não está confirmado."),
     incompatible = L("Pelo menos um requisito informado não é atendido por este console."),
-    unverified = L("Sem dados suficientes, o hub não afirma nada: o port não é marcado como incompatível."),
+    unverified = L("Sem dados suficientes, a loja não afirma nada: o port não é marcado como incompatível."),
   })[r.status]
   add(rule, "dim", 1)
   if req.notes and req.notes ~= "" then add(""); add(L("OBSERVAÇÕES DO PORT"), "accent2"); add(req.notes, "text", 1) end

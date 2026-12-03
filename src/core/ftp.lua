@@ -243,9 +243,9 @@ function F.self_test(ip)
   if not banner or not banner:match("^220") then
     res = { false, L("O servidor não respondeu corretamente (") .. tostring(banner) .. ")." }
   else
-    c:send(L("USER ") .. F.cfg.user .. "\r\n")
+    c:send("USER " .. F.cfg.user .. "\r\n")
     local r1 = line() or ""
-    c:send(L("PASS ") .. F.cfg.pass .. "\r\n")
+    c:send("PASS " .. F.cfg.pass .. "\r\n")
     local r2 = line() or ""
     c:send("QUIT\r\n")
     line()
@@ -364,7 +364,7 @@ function F.update()
           if m.result == "cancelled" then
             notify(L("Transferência cancelada: ") .. x.name, "warn")
           else
-            notify(L("Falha na transferência: ") .. x.name .. " (" .. (m.reason or "erro") .. ")", "error")
+            notify(L("Falha na transferência: ") .. x.name .. " (" .. (m.reason and L(m.reason) or L("erro")) .. ")", "error")
           end
         end
       end

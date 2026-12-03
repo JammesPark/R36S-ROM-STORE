@@ -40,7 +40,8 @@ local RES_LABEL = { yes = L("FUNCIONA"), untested = L("NÃO TESTADO"), no = L("N
 local RES_COLOR = { yes = "green", untested = "yellow", no = "red" }
 local RES_TEXT = { yes = L("funciona"), untested = L("não testado"), no = L("não funciona") }
 local ST_COLOR = { testado = "green", compativel = "green", experimental = "yellow", incompatible="red", unknown="dim" }
-local LIST_X, LIST_Y, LIST_W, ROW_H, VISIBLE = 12, 112, 300, 40, 8
+local LIST_X, LIST_Y, LIST_W, ROW_H = 12, 112, 300, 40
+local function visible() return 8+math.floor(math.max(0,T.H-480)/ROW_H) end
 
 function S:enter(params)
   self.download_key=params and params.download_key
@@ -325,7 +326,7 @@ function S:draw()
   end
 
   -- lista
-  G.panel(LIST_X, LIST_Y, LIST_W, VISIBLE * ROW_H + 8, { bg = T.c.bg1 })
+  G.panel(LIST_X, LIST_Y, LIST_W, visible() * ROW_H + 8, { bg = T.c.bg1 })
   local list = self.items or {}
   if self.state == "loading" and #list == 0 then
     G.text(T.f.body, L("Carregando catálogo..."), LIST_X, LIST_Y + 150, T.c.dim, "center", LIST_W)
@@ -334,8 +335,8 @@ function S:draw()
     G.text(T.f.small, m, LIST_X + 16, LIST_Y + 140, T.c.faint, "center", LIST_W - 32)
   end
   if self.sel <= self.scroll then self.scroll = self.sel - 1 end
-  if self.sel > self.scroll + VISIBLE then self.scroll = self.sel - VISIBLE end
-  for i = self.scroll + 1, math.min(#list, self.scroll + VISIBLE) do
+  if self.sel > self.scroll + visible() then self.scroll = self.sel - visible() end
+  for i = self.scroll + 1, math.min(#list, self.scroll + visible()) do
     local th = list[i]
     local y = LIST_Y + 4 + (i - self.scroll - 1) * ROW_H
     local on = i == self.sel
@@ -362,7 +363,7 @@ function S:draw()
   end
 
   -- pre-visualizacao do selecionado
-  local px, py, pw, ph = LIST_X + LIST_W + 10, LIST_Y, T.W - (LIST_X + LIST_W + 10) - 12, VISIBLE * ROW_H + 8
+  local px, py, pw, ph = LIST_X + LIST_W + 10, LIST_Y, T.W - (LIST_X + LIST_W + 10) - 12, visible() * ROW_H + 8
   G.panel(px, py, pw, ph, { bg = T.c.bg1 })
   local th = list[self.sel]
   if th then
@@ -798,8 +799,8 @@ function S:action(act)
   local th = list[self.sel]
   if act == "up" and #list > 0 then self.sel = (self.sel - 2) % #list + 1
   elseif act == "down" and #list > 0 then self.sel = self.sel % #list + 1
-  elseif act == "left" then self.sel = math.max(1, self.sel - VISIBLE)
-  elseif act == "right" then self.sel = math.min(math.max(1, #list), self.sel + VISIBLE)
+  elseif act == "left" then self.sel = math.max(1, self.sel - visible())
+  elseif act == "right" then self.sel = math.min(math.max(1, #list), self.sel + visible())
   elseif act == "l1" or act == "r1" then
     self.filter = (self.filter - 1 + (act == "l1" and -1 or 1)) % #FILTERS + 1
     self.sel, self.scroll = 1, 0
