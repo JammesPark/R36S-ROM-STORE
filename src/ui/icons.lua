@@ -412,6 +412,8 @@ end
 
 --- Desenha o icone `id` (24x24) com a cor `c`; scale opcional
 function I.draw(id, x, y, c, scale)
+  local Voltage=require("ui.voltage")
+  if Voltage.active() and Voltage.icon(id,x,y,c,scale) then return end
   local li = line_for(id)
   if li then
     local size = 24 * (scale or 1)

@@ -92,7 +92,7 @@ local function find_path(path,system,cached)
   local root=path:match("^(.*)/[^/]+$")
   for _,choice in ipairs(R.choices(cached)) do
     if choice.root==root then
-      local d=R.get(choice.card,system,true,root,true)
+      local d=R.get(choice.card,system,cached,root,true)
       if d.path==path then return d end
     end
   end

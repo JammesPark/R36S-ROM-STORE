@@ -38,6 +38,20 @@ test('refuse existing GBA','gba','Example.gba','rom_direct',b'NEW',existing=True
 test('reject traversal','gba','evil.zip','zip',{'../escape.gba':b'XX'},exp='unsafe_zip')
 test('wrong system','gba','Example.zip','zip',{'Example.nes':b'NES'},exp='unsupported_rom')
 test('reject executable','gba','evil.zip','zip',{'bad.sh':b'run me','Example.gba':b'ROM'},exp='unsafe_zip')
+for name in ('bad.lnk','bad.CPL','bad.url','bad.scf','bad.exe.','bad:stream.gba'):
+ test('reject '+name,'gba','evil.zip','zip',{name:b'fixture','Example.gba':b'ROM'},exp='unsafe_zip')
+test('reject shortcut in retained arcade ZIP','mame','evil.zip','zip',{'1.bin':b'ROM','bad.lnk':b'fixture'},exp='unsafe_zip')
+test('direct arcade ZIP rejects shortcut','mame','evil.zip','rom_direct',{'chip.bin':b'ROM','bad.lnk':b'fixture'},exp='unsafe_zip')
+test('direct arcade ZIP valid','mame','valid.zip','rom_direct',{'chip.bin':b'ROM'})
+test('direct arcade malformed ZIP','mame','fake.zip','rom_direct',b'NOT A ZIP',exp='bad_zip')
+test('reject reserved Windows name','gba','evil.zip','zip',{'CON.gba':b'ROM'},exp='unsafe_zip')
+test('reject bidi filename','gba','evil.zip','zip',{'game\u202e.gba':b'ROM'},exp='unsafe_zip')
+nested=io.BytesIO()
+with zipfile.ZipFile(nested,'w') as z:z.writestr('bad.lnk',b'fixture')
+test('reject hidden nested archive','mame','evil.zip','zip',{'chip.bin':nested.getvalue()},exp='unsafe_zip')
+test('reject extracted nested ZIP shortcut','gba','evil.zip','zip',{'Example.gba':b'ROM','inside.zip':nested.getvalue()},exp='unsafe_zip')
+test('reject ELF disguised as ROM','gba','fake.gba','rom_direct',b'\x7fELF'+b'0'*128,exp='unsafe_zip')
+test('reject disguised script inside ZIP','gba','evil.zip','zip',{'Example.gba':b'#!/bin/sh\n'},exp='unsafe_zip')
 if failures:
  print('FAILURES:',failures);raise SystemExit(1)
 
@@ -52,10 +66,10 @@ with mock.patch.object(r.os, 'link', side_effect=PermissionError(1, 'Operation n
 # Se a copia for cancelada apos escrever parte do arquivo, nenhum arquivo
 # incompleto pode ficar instalado nem o download original pode ser apagado.
 with tempfile.TemporaryDirectory() as d:
-    root=pathlib.Path(d); source=root/'download.zip'; source.write_bytes(b'EXAMPLE-NEOGEO-ROM-SET')
-    stage=root/'stage'; dest=root/'neogeo'; dest.mkdir()
-    a=argparse.Namespace(source=str(source),dest=str(dest),stage=str(stage),system='neogeo',
-       filename='doubledr.zip',slug='double-dragon',format='rom_direct',margin=0,
+    root=pathlib.Path(d); source=root/'download.gba'; source.write_bytes(b'EXAMPLE-GBA-ROM-DATA')
+    stage=root/'stage'; dest=root/'gba'; dest.mkdir()
+    a=argparse.Namespace(source=str(source),dest=str(dest),stage=str(stage),system='gba',
+       filename='example.gba',slug='double-dragon',format='rom_direct',margin=0,
        cancel=str(root/'cancel'),sevenzip='')
     old_check,old_validate,old_chunk=r.check_cancel,r.validate_root,r.CHUNK
     call_count=[0]
@@ -72,8 +86,8 @@ with tempfile.TemporaryDirectory() as d:
             failures.append(('cancel mid copy','not cancelled'))
         except r.RomError as exc:
             if exc.code!='cancelled': failures.append(('cancel mid copy',exc.code))
-        if (dest/'doubledr.zip').exists(): failures.append(('cancel mid copy','partial file left'))
-        if source.read_bytes()!=b'EXAMPLE-NEOGEO-ROM-SET': failures.append(('cancel mid copy','source damaged'))
+        if (dest/'example.gba').exists(): failures.append(('cancel mid copy','partial file left'))
+        if source.read_bytes()!=b'EXAMPLE-GBA-ROM-DATA': failures.append(('cancel mid copy','source damaged'))
         print('PASS copy cancellation leaves no partial ROM')
     finally:
         r.check_cancel, r.validate_root, r.CHUNK=old_check,old_validate,old_chunk

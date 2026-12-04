@@ -15,28 +15,43 @@ local SLOGAN = "Your ROMs. Your Console. Your Adventure."
 function S:enter(p)
   self.steps = p.steps or {}
   self.i = 0
+  self.completed = 0
   self.msg = L("Iniciando...")
   self.done = false
+  self.pending = false
+  self.drawn = false
   self.on_done = p.on_done
 end
 
 function S:update()
-  if self.done then return end
-  -- desenha o quadro atual antes de rodar a proxima etapa
-  if self.drawn then
-    self.i = self.i + 1
-    local st = self.steps[self.i]
-    if st then
-      self.msg = st[1]
-      local started=love.timer.getTime()
-      local ok, e = pcall(st[2])
-      require("lib.util").log("boot:",self.i,string.format("%.0f ms",(love.timer.getTime()-started)*1000))
-      if not ok then print("[r36sbr] etapa de inicializacao falhou: " .. tostring(st[1]) .. ": " .. tostring(e)) end
-    else
-      self.done = true
+  if self.done or not self.drawn then return end
+  -- Publish the next stage label and render it BEFORE synchronous work.
+  -- Only one frame per stage; no cooperative delay inside the catalog.
+  if not self.pending then
+    self.i=self.i+1
+    local st=self.steps[self.i]
+    if not st then
+      self.done=true
       if self.on_done then self.on_done() end
       return
     end
+    self.msg=st[1]
+    self.pending=true
+    self.drawn=false
+    return
+  end
+  local st=self.steps[self.i]
+  local started=love.timer.getTime()
+  local idx=self.i
+  if st then
+      require("lib.util").log("boot: start",idx,st[1])
+      -- Startup is noninteractive: run essential steps directly as before
+      -- adaptive scheduling. No frame-budget yields in catalog decoding.
+      local ok,e=pcall(st[2])
+      self.pending=false
+      self.completed=idx
+      require("lib.util").log("boot:",idx,string.format("%.0f ms",(love.timer.getTime()-started)*1000))
+      if not ok then print("[r36sbr] etapa de inicializacao falhou: " .. tostring(st[1]) .. ": " .. tostring(e)) end
   end
 end
 
@@ -54,7 +69,7 @@ function S:draw()
   G.tag(tag, (T.W - tw) / 2, 322, T.c.accent, T.c.bg0, T.f.pix8)
   -- barra de carregamento (etapas concluidas / total)
   local n = math.max(1, #self.steps)
-  local frac = math.min(1, math.max(0, self.i) / n)
+  local frac = math.min(1, math.max(0, (self.completed or 0)) / n)
   G.progress(170, 372, T.W - 340, 10, frac, T.c.accent)
   G.text(T.f.small, self.msg or "", 0, 392, T.c.dim, "center", T.W)
 end

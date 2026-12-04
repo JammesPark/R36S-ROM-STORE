@@ -26,13 +26,14 @@ local VIEWS = { "list", "grid", "showcase" }
 local VIEW_NAMES = { list = "Lista", grid = "Grade Jedi", showcase = "Vitrine Pastel" }
 
 local function view_key()
+  if Themes.current=="voltage" then return "rom_view_voltage" end
   return Themes.current=="neongrid" and "rom_view_matrix" or "rom_view_default"
 end
 local function active_view(section)
   if section=="tools" then return T.style.list=="grid" and "grid" or "list" end
   local id=Prefs.get(view_key())
   if id=="grid" or id=="showcase" or id=="list" then return id end
-  return Themes.current=="neongrid" and "grid" or "list"
+  return (Themes.current=="neongrid" or Themes.current=="voltage") and "grid" or "list"
 end
 
 local function change_view(direction)

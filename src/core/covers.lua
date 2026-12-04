@@ -17,7 +17,15 @@ local function ready(key)
   Covers.retry_at[key], Covers.failures[key] = nil, nil
 end
 
-function Covers.begin_frame() Covers.decode_budget=2 end
+local poll_decode,trim_cache
+function Covers.begin_frame(profile)
+  Covers.decode_budget=profile and profile.decode or 2
+  Covers.profile_count=profile and profile.covers or nil
+  Covers.profile_bytes=profile and profile.mb*1024*1024 or nil
+  Covers.image_limit=profile and (profile.fps==30 and 384 or profile.fps==45 and 512 or 768) or 768
+  if poll_decode then poll_decode() end
+  if trim_cache then trim_cache() end
+end
 function Covers.set_online(online) Covers.online=online end
 -- Release only decoded in-memory images, never disk cache or ROM data.
 function Covers.memory_pressure(active)
@@ -47,18 +55,29 @@ end
 local function file_name(p) return p.slug .. "_" .. hash(p.cover) .. ".img" end
 local function file_for(p) return Covers.dir .. "/" .. file_name(p) end
 
-local function touch(key)
-  for i, k in ipairs(Covers.order) do
-    if k == key then table.remove(Covers.order, i); break end
-  end
-  table.insert(Covers.order, key)
-  while #Covers.order > (Covers.memory_limit or C.COVER_CACHE_MAX) do
+local function texture_bytes(img)
+  if img and img.getDimensions then local w,h=img:getDimensions();return w*h*4 end
+  return 0
+end
+trim_cache=function()
+  local total=0
+  for _,img in pairs(Covers.mem) do total=total+texture_bytes(img) end
+  local count=math.min(Covers.memory_limit or C.COVER_CACHE_MAX,Covers.profile_count or C.COVER_CACHE_MAX)
+  local bytes=Covers.profile_bytes or math.huge
+  if Covers.memory_limit then bytes=math.min(bytes,12*1024*1024) end
+  while #Covers.order>1 and (#Covers.order>count or total>bytes) do
     local old = table.remove(Covers.order, 1)
     local img = Covers.mem[old]
+    total=total-texture_bytes(img)
     if img and img.release then img:release() end
     Covers.mem[old] = nil
     if Covers.state[old] == "ready" then Covers.state[old] = "disk" end
   end
+end
+local function touch(key)
+  for i,k in ipairs(Covers.order) do if k==key then table.remove(Covers.order,i);break end end
+  table.insert(Covers.order,key)
+  trim_cache()
 end
 
 local function load_image(key, path_in_save, abs)
@@ -85,6 +104,57 @@ local function load_image(key, path_in_save, abs)
   return nil
 end
 
+-- A single in-flight decode avoids accumulating abandoned pages.
+local function async_decode(key,path,abs,remote)
+  if not love.thread or Covers.worker_disabled then return false end
+  if not Covers.worker then
+    local ok=pcall(function()
+      Covers.req=love.thread.getChannel("rom_cover_decode_req")
+      Covers.res=love.thread.getChannel("rom_cover_decode_res")
+      Covers.req:clear();Covers.res:clear()
+      Covers.worker=love.thread.newThread("threads/cover_decode_thread.lua")
+      Covers.worker:start(Covers.req,Covers.res)
+    end)
+    if not ok then Covers.worker=nil;Covers.worker_disabled=true;return false end
+  end
+  if Covers.decode_job then return true end
+  Covers.decode_job={key=key,path=path,remote=remote,generation=Covers.generation or 0}
+  Covers.req:push({path=path,abs=abs,limit=Covers.image_limit or 768})
+  Covers.state[key]="decoding"
+  return true
+end
+poll_decode=function()
+  if not Covers.worker then return end
+  local err=Covers.worker:getError()
+  if err then
+    local j=Covers.decode_job
+    if j then Covers.state[j.key]="disk" end
+    Covers.worker=nil;Covers.decode_job=nil;Covers.worker_disabled=true
+    U.log("cover decoder fallback:",err)
+    return
+  end
+  local msg=Covers.res:pop()
+  if not msg then return end
+  local j=Covers.decode_job;Covers.decode_job=nil
+  if not j or j.generation~=(Covers.generation or 0) then
+    if msg.image then msg.image:release() end
+    return
+  end
+  if msg.image then
+    local ok,img=pcall(love.graphics.newImage,msg.image)
+    msg.image:release()
+    if ok and img then
+      img:setFilter("linear","linear");Covers.mem[j.key]=img;Covers.state[j.key]="ready"
+      ready(j.key);touch(j.key)
+    else
+      failed(j.key,"GPU upload failed")
+    end
+  else
+    failed(j.key,msg.error)
+    if j.remote and j.path then love.filesystem.remove(j.path) end
+  end
+end
+
 --- Devolve a imagem (ou nil enquanto carrega/sem capa). Nunca bloqueia na rede.
 function Covers.get(p)
   if not p or type(p.cover) ~= "string" or p.cover == "" then return nil end
@@ -93,15 +163,21 @@ function Covers.get(p)
   local img = Covers.mem[key]
   if img then touch(key); return img end
   local st = Covers.state[key]
-  if st == "loading" then return nil end
+  if st == "loading" or st=="decoding" then return nil end
   if st == "failed" and love.timer.getTime() < (Covers.retry_at[key] or 0) then return nil end
 
   -- capa local (caminho relativo a pasta do app)
   if not p.cover:match("^https?://") then
     if Covers.decode_budget and Covers.decode_budget<=0 then return nil end
     local abs = p.cover:sub(1, 1) == "/" and p.cover or (C.APP_DIR .. "/" .. p.cover)
-    if p.cover:sub(1, 1) ~= "/" and love.filesystem.getInfo(p.cover) then return load_image(key, p.cover) end
-    if U.read_file(abs) then return load_image(key, nil, abs) end
+    if p.cover:sub(1,1)~="/" and love.filesystem.getInfo(p.cover) then
+      if async_decode(key,p.cover,nil,false) then return nil end
+      return load_image(key,p.cover)
+    end
+    if U.file_size and U.file_size(abs) or (not U.file_size and U.read_file(abs)) then
+      if async_decode(key,nil,abs,false) then return nil end
+      return load_image(key,nil,abs)
+    end
     failed(key, "arquivo local ausente")
     return nil
   end
@@ -109,6 +185,7 @@ function Covers.get(p)
   local f = file_for(p)
   if love.filesystem.getInfo(f) then
     if Covers.decode_budget and Covers.decode_budget<=0 then return nil end
+    if async_decode(key,f,nil,true) then return nil end
     local cached = load_image(key, f)
     if cached then return cached end
     love.filesystem.remove(f)
@@ -152,7 +229,7 @@ function Covers.fetch_file(p, cb)
 end
 
 function Covers.is_loading(p)
-  return p and p.cover and Covers.state[file_name(p)] == "loading"
+  return p and p.cover and (Covers.state[file_name(p)] == "loading" or Covers.state[file_name(p)]=="decoding")
 end
 
 --- Ao trocar de catalogo/tela: libera pedidos pendentes
@@ -174,6 +251,7 @@ end
 
 --- Apaga as capas baixadas (serao baixadas de novo quando aparecerem)
 function Covers.clear_disk()
+  Covers.generation=(Covers.generation or 0)+1
   for _, f in ipairs(love.filesystem.getDirectoryItems(Covers.dir)) do
     love.filesystem.remove(Covers.dir .. "/" .. f)
   end

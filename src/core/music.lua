@@ -82,8 +82,11 @@ function M.play(name)
     local s = source(name)
     if s and not s:isPlaying() then
       -- a faixa principal recomeca do inicio quando volta; as outras continuam de onde pararam
-      if name == "main" then s:seek(0) end
-      s:play()
+      local ok,err=pcall(function()
+        if name == "main" then s:seek(0) end
+        s:play()
+      end)
+      if not ok then M.available=false;U.log("audio fallback:",err) end
     end
   end
 end

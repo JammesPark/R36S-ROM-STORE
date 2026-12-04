@@ -18,7 +18,7 @@ local function utf8_char(cp)
     0x80 + math.floor(cp / 0x40) % 0x40, 0x80 + cp % 0x40)
 end
 
-function json.decode(str)
+function json.decode(str,checkpoint)
   if type(str) ~= "string" then return nil, "entrada nao e texto" end
   -- remove BOM
   if str:sub(1, 3) == "\239\187\191" then str = str:sub(4) end
@@ -30,18 +30,33 @@ function json.decode(str)
   end
 
   local function skip()
-    pos = str:find("[^ \t\r\n]", pos) or (len + 1)
+    local c=str:byte(pos)
+    if c==32 or c==9 or c==10 or c==13 then
+      pos = str:find("[^ \t\r\n]", pos) or (len + 1)
+      return str:byte(pos)
+    end
+    return c
   end
 
   local parse_value
 
   local function parse_string()
     pos = pos + 1 -- abre aspas
+    -- Most catalog strings have no escapes. Scan in native code and avoid
+    -- allocating a table or visiting each byte in Lua.
+    local stop = str:find('["\\]', pos)
+    if not stop then err("texto nao terminado") end
+    if str:byte(stop)==34 then
+      local value=str:sub(pos,stop-1)
+      pos=stop+1
+      return value
+    end
     local buf = {}
     local start = pos
     while true do
-      local c = str:sub(pos, pos)
-      if c == "" then err("texto nao terminado") end
+      pos=str:find('["\\]',pos)
+      if not pos then pos=len+1; err("texto nao terminado") end
+      local c=str:sub(pos,pos)
       if c == '"' then
         buf[#buf + 1] = str:sub(start, pos - 1)
         pos = pos + 1
@@ -70,8 +85,6 @@ function json.decode(str)
           pos = pos + 2
         end
         start = pos
-      else
-        pos = pos + 1
       end
     end
     return table.concat(buf)
@@ -89,14 +102,12 @@ function json.decode(str)
   local function parse_array()
     pos = pos + 1
     local arr = {}
-    skip()
-    if str:sub(pos, pos) == "]" then pos = pos + 1; return arr end
+    if skip()==93 then pos=pos+1; return arr end
     while true do
       arr[#arr + 1] = parse_value()
-      skip()
-      local c = str:sub(pos, pos)
-      if c == "]" then pos = pos + 1; return arr end
-      if c ~= "," then err("esperado ',' ou ']'") end
+      local c=skip()
+      if c==93 then pos=pos+1; return arr end
+      if c~=44 then err("esperado ',' ou ']'") end
       pos = pos + 1
     end
   end
@@ -104,34 +115,37 @@ function json.decode(str)
   local function parse_object()
     pos = pos + 1
     local obj = {}
-    skip()
-    if str:sub(pos, pos) == "}" then pos = pos + 1; return obj end
+    local c=skip()
+    if c==125 then pos=pos+1; return obj end
     while true do
-      skip()
-      if str:sub(pos, pos) ~= '"' then err("esperado nome do campo") end
-      local k = parse_string()
-      skip()
-      if str:sub(pos, pos) ~= ":" then err("esperado ':'") end
+      if c~=34 then err("esperado nome do campo") end
+      local k=parse_string()
+      if skip()~=58 then err("esperado ':'") end
       pos = pos + 1
       obj[k] = parse_value()
-      skip()
-      local c = str:sub(pos, pos)
-      if c == "}" then pos = pos + 1; return obj end
-      if c ~= "," then err("esperado ',' ou '}'") end
-      pos = pos + 1
+      c=skip()
+      if c==125 then pos=pos+1; return obj end
+      if c~=44 then err("esperado ',' ou '}'") end
+      pos=pos+1
+      c=skip()
     end
   end
 
+  local parsed=0
   parse_value = function()
-    skip()
-    local c = str:sub(pos, pos)
-    if c == "{" then return parse_object()
-    elseif c == "[" then return parse_array()
-    elseif c == '"' then return parse_string()
-    elseif c == "-" or c:match("%d") then return parse_number()
-    elseif str:sub(pos, pos + 3) == "true" then pos = pos + 4; return true
-    elseif str:sub(pos, pos + 4) == "false" then pos = pos + 5; return false
-    elseif str:sub(pos, pos + 3) == "null" then pos = pos + 4; return nil
+    if checkpoint then
+      parsed=parsed+1
+      checkpoint(parsed)
+    end
+    -- Byte dispatch avoids one-byte strings and patterns per value.
+    local c=skip()
+    if c==123 then return parse_object()
+    elseif c==91 then return parse_array()
+    elseif c==34 then return parse_string()
+    elseif c==45 or (c and c>=48 and c<=57) then return parse_number()
+    elseif c==116 and str:sub(pos,pos+3)=="true" then pos=pos+4; return true
+    elseif c==102 and str:sub(pos,pos+4)=="false" then pos=pos+5; return false
+    elseif c==110 and str:sub(pos,pos+3)=="null" then pos=pos+4; return nil
     end
     err("valor inesperado")
   end

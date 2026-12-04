@@ -437,19 +437,23 @@ exit "$r"]]
       send({ t = "progress", phase = "download", done = done, total = expected })
       last_push, last_change = done, now
     end
-    if not accelerated and job.server_size and done == job.server_size then full_since = full_since or now
-    else full_since = nil end
+    local complete=Recovery.complete(done,job.server_size,accelerated,fsize(PART))
+    if complete then full_since=full_since or now
+    else full_since=nil end
     local reason
     if job.server_size and done > job.server_size then reason = L("Download excedeu o tamanho esperado.")
-    elseif full_since and now-full_since >= (job.mode=="rom" and 15 or 90) then reason = L("Sem confirmação após receber o tamanho esperado.")
+    elseif full_since and now-full_since >= (job.mode=="rom" and 3 or 90) then reason = L("Sem confirmação após receber o tamanho esperado.")
     elseif now-last_change >= 300 then reason = L("Sem transferência de dados por 5 minutos.") end
     if reason then
       log("download: limite de espera", reason, "bytes", done, "esperado", tostring(expected))
       diagnostics(reason)
       -- Read status again before our own stop can generate a cancellation rc.
       rc=status()
-      local may_recover=job.mode=="rom" and not accelerated and not read_all(aria_marker) and not check_cancel()
-        and Recovery.eligible(rc,done,job.server_size)
+      local final_size=fsize(PART)
+      local segmented=read_all(aria_marker)~=nil
+      local may_recover=job.mode=="rom" and not check_cancel()
+        and rc==nil and Recovery.complete(done,job.server_size,segmented,final_size)
+        and final_size==job.server_size
       if rc~=nil then break end
       if stop_download() then
         downloader_active=false
@@ -465,7 +469,7 @@ exit "$r"]]
         -- never install from the downloader's original output.
         local snapshot=WORK.."/recovered.part"
         local avail=free_bytes(WORK)
-        if avail and avail<done+job.margin then return fail("no_space",string.format("%d|%d",done+job.margin,avail)) end
+        if avail and avail<final_size+job.margin then return fail("no_space",string.format("%d|%d",done+job.margin,avail)) end
         if not sh("test -f "..shq(PART).." && test ! -L "..shq(PART).." && cp -- "..shq(PART).." "..shq(snapshot))
           or fsize(snapshot)~=job.server_size then return fail("size_mismatch","") end
         PART=snapshot

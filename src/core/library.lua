@@ -35,6 +35,53 @@ local function tag(block, name)
   return v and xml_unescape(v) or nil
 end
 
+-- Accept XML attributes in any order, with either quote style.
+local function attr(attrs, key)
+  for name,quote,value in attrs:gmatch("([%w_:%-]+)%s*=%s*(['\"])(.-)%2") do
+    if name==key then return xml_unescape(value) end
+  end
+end
+
+local function marked_default(attrs)
+  local v=attr(attrs,"default")
+  return v=="true" or v=="1"
+end
+
+local function parse_emulators(s,emus)
+  local pos=1
+  local first_core_default,first_emu_default
+  while true do
+    local a,b,attrs=emus:find("<emulator(%s[^>]*)>",pos)
+    if not a then break end
+    local name=attr(attrs,"name")
+    local body=""
+    pos=b+1
+    if not attrs:match("/%s*$") then
+      local ca,cb=emus:find("</emulator%s*>",pos)
+      if not ca then break end
+      body=emus:sub(pos,ca-1)
+      pos=cb+1
+    end
+    if name and name~="" then
+      local e={name=name,cores={}}
+      for cattrs,core in body:gmatch("<core%f[%s>]([^>]*)>%s*(.-)%s*</core%s*>") do
+        if cattrs=="" or cattrs:match("^%s") then
+          core=xml_unescape(core)
+          if core~="" then
+            e.cores[#e.cores+1]=core
+            if marked_default(cattrs) and not e.default_core then e.default_core=core end
+          end
+        end
+      end
+      s.emulators[#s.emulators+1]=e
+      if e.default_core and not first_core_default then first_core_default=e end
+      if marked_default(attrs) and not first_emu_default then first_emu_default=e end
+    end
+  end
+  local default=first_emu_default or first_core_default
+  if default then s.default_emulator=default.name end
+end
+
 local function load_json(name, default)
   local ok, text = pcall(love.filesystem.read, name)
   local d = ok and text and json.decode(text)
@@ -74,15 +121,7 @@ function Lib.load_systems()
     for e in (tag(block, "extension") or ""):gmatch("%S+") do s.exts[e:lower()] = true end
     local emus = block:match("<emulators>(.-)</emulators>")
     if emus then
-      for ename, eb in emus:gmatch("<emulator%s+name=\"([^\"]+)\"%s*>(.-)</emulator>") do
-        local cores = {}
-        for core in eb:gmatch("<core>%s*(.-)%s*</core>") do cores[#cores + 1] = xml_unescape(core) end
-        s.emulators[#s.emulators + 1] = { name = xml_unescape(ename), cores = cores }
-      end
-      -- emulador sem lista de cores (<emulator name="x"/>)
-      for ename in emus:gmatch("<emulator%s+name=\"([^\"]+)\"%s*/>") do
-        s.emulators[#s.emulators + 1] = { name = xml_unescape(ename), cores = {} }
-      end
+      parse_emulators(s,emus)
     end
     if s.name and s.path and s.command then
       s.path = s.path:gsub("/+$", "")
@@ -112,7 +151,9 @@ local function parse_gamelist(sys)
   local info = {}
   local text = U.read_file(sys.path .. "/gamelist.xml")
   if not text then return info end
+  local i=0
   for block in text:gmatch("<game[%s>].-</game>") do
+    i=i+1;require("core.frame_jobs").checkpoint(i)
     local p = tag(block, "path")
     if p then
       p = p:gsub("^%./", "")
@@ -163,15 +204,22 @@ function Lib.scan(on_done)
       return
     end
     local out = results[1].out or ""
-    for _, s in ipairs(Lib.systems) do s.games = {} end
+    require("core.frame_jobs").run(function()
+    local staged={}
+    for _,s in ipairs(Lib.systems) do
+      local copy={};for k,v in pairs(s) do copy[k]=v end
+      copy.games={};staged[#staged+1]=copy
+    end
     -- sistema por pasta (varios sistemas podem dividir a mesma pasta)
     local by_path = {}
-    for _, s in ipairs(Lib.systems) do
+    for _, s in ipairs(staged) do
       by_path[s.path] = by_path[s.path] or {}
       table.insert(by_path[s.path], s)
     end
     local glists = {}
+    local line_i=0
     for line in out:gmatch("[^\n]+") do
+      line_i=line_i+1;require("core.frame_jobs").checkpoint(line_i)
       local size, file = line:match("^(%d+)\t(.+)$")
       if file then
         -- pasta do sistema = maior prefixo conhecido
@@ -190,19 +238,28 @@ function Lib.scan(on_done)
         end
       end
     end
-    for _, s in ipairs(Lib.systems) do
-      table.sort(s.games, function(a, b) return a.name:lower() < b.name:lower() end)
-    end
-    Lib.state, Lib.scanned, Lib.scan_time = "done", true, os.time()
-    local n, seen = 0, {}
-    for _,s in ipairs(Lib.systems) do
-      for _,g in ipairs(s.games) do
-        if not seen[g.file] then seen[g.file]=true; n=n+1 end
+    local n,seen=0,{}
+    for _,s in ipairs(staged) do
+      local keys={}
+      for i,g in ipairs(s.games) do
+        require("core.frame_jobs").checkpoint(i)
+        keys[g]=g.name:lower()
+        if not seen[g.file] then seen[g.file]=true;n=n+1 end
       end
+      table.sort(s.games,function(a,b) return keys[a]<keys[b] end)
     end
-    Lib.unique_games = n
-    U.log("biblioteca: " .. #Lib.systems .. " sistemas, " .. n .. " ROMs unicas (" .. tostring(Lib.cfg) .. ")")
-    if on_done then on_done() end
+    return staged,n
+    end,function(ok,staged,n)
+      if not ok then
+        Lib.state,Lib.error="error",tostring(staged)
+      else
+        for i,s in ipairs(staged) do Lib.systems[i].games=s.games end
+        Lib.state,Lib.scanned,Lib.scan_time="done",true,os.time()
+        Lib.unique_games=n
+        U.log("biblioteca: "..#Lib.systems.." sistemas, "..n.." ROMs unicas ("..tostring(Lib.cfg)..")")
+      end
+      if on_done then on_done() end
+    end)
   end)
 end
 
@@ -233,13 +290,25 @@ end
 --- emulador e core em uso para o jogo (escolha do jogo > do sistema > primeiro da lista)
 function Lib.choice(sys, game)
   local c = get_choices()
-  local pick = (game and c.games[game.file]) or c.systems[sys.key] or {}
-  local emu = sys.emulators[1]
-  for _, e in ipairs(sys.emulators) do if e.name == pick.emulator then emu = e end end
-  if not emu then return nil, nil end
-  local core = emu.cores[1]
-  for _, k in ipairs(emu.cores) do if k == pick.core then core = k end end
-  return emu.name, core
+  local function find(name)
+    for _,e in ipairs(sys.emulators) do if e.name==name then return e end end
+  end
+  local function chosen(pick)
+    if not pick then return nil end
+    local e=find(pick.emulator)
+    if not e then return nil end
+    local core=e.default_core or e.cores[1]
+    for _,k in ipairs(e.cores) do if k==pick.core then core=k;break end end
+    return e,core
+  end
+  local emu,core=chosen(game and c.games[game.file])
+  if not emu then emu,core=chosen(c.systems[sys.key]) end
+  if not emu then
+    emu=find(sys.default_emulator) or sys.emulators[1]
+    if emu then core=emu.default_core or emu.cores[1] end
+  end
+  if not emu then return nil,nil end
+  return emu.name,core
 end
 
 --- grava a escolha (game = nil para o sistema; emulator = nil volta ao padrao)
@@ -371,6 +440,11 @@ function Lib.command(sys, game)
   rep("ROM_RAW", game.file)
   rep("EMULATOR", emu or "")
   rep("CORE", core or "")
+  -- Standard EmulationStation placeholders used by Arch R runemu.sh.
+  -- System IDs normally are plain tokens; quote unexpected names for the shell.
+  local system=tostring(sys.name or "")
+  rep("SYSTEM",system:match("^[%w_.%-]*$") and system or U.shq(system))
+  rep("CONTROLLERSCONFIG","") -- no ES pad-list available; Arch R accepts empty
   rep("GOVERNOR", "")       -- o EmulationStation passa vazio quando nao ha escolha
   return cmd, emu, core
 end

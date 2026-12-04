@@ -4,12 +4,22 @@ local L=require("lib.i18n").L
 local json = require("lib.json")
 local U = require("lib.util")
 local C = require("config")
+local Jobs = require("core.frame_jobs")
 local Own = {}
 local MAX_ZLIB = 4 * 1024 * 1024
 local MAX_JSON = 16 * 1024 * 1024
 Own.path = C.APP_DIR .. "/catalogo_proprio.zlib"
 Own.backup_path = C.APP_DIR .. "/catalogo_proprio_ultimo_valido.zlib"
 
+local function active_checkpoint()
+  return Jobs.running and coroutine.running()==Jobs.running and Jobs.checkpoint or nil
+end
+local function timer()
+  return love and love.timer and love.timer.getTime and love.timer.getTime() or nil
+end
+local function profile(label,start)
+  if start and U.log then U.log("catalog decode:",label,string.format("%.0f ms",(timer()-start)*1000)) end
+end
 local function valid(data)
   if type(data) ~= "table" or data.catalog_id ~= "r36s_own"
       or type(data.categories) ~= "table" or type(data.ports) ~= "table"
@@ -26,7 +36,9 @@ local function valid(data)
     systems[cat.id] = true
   end
   local ids, urls = {}, {}
-  for _, g in ipairs(data.ports) do
+  local checkpoint=active_checkpoint()
+  for i, g in ipairs(data.ports) do
+    if checkpoint then checkpoint(i) end
     if type(g) ~= "table" or type(g.id) ~= "string" or #g.id > 128
         or ids[g.id] or type(g.name) ~= "string" or #g.name > 240
         or g.name == "" or g.section ~= "games"
@@ -47,13 +59,22 @@ local function decode(bytes)
   if type(bytes) ~= "string" or #bytes < 100 or #bytes > MAX_ZLIB then
     return nil, L("Tamanho invalido do catalogo compactado")
   end
+  local started=timer()
   local ok, plain = pcall(love.data.decompress, "string", "zlib", bytes)
+  profile("inflate",started)
   if not ok or type(plain) ~= "string" or #plain > MAX_JSON then
     return nil, L("Falha na descompactacao do catalogo")
   end
-  local decoded, data = pcall(json.decode, plain)
-  if not decoded then return nil, L("JSON do catalogo invalido") end
-  local good, err = valid(data)
+  -- Only pass the parser callback inside a cooperative job; the startup
+  -- path must not call a scheduler checkpoint for every JSON value.
+  local checkpoint=active_checkpoint()
+  started=timer()
+  local decoded,data=pcall(json.decode,plain,checkpoint)
+  profile("json",started)
+  if not decoded then return nil,L("JSON do catalogo invalido") end
+  started=timer()
+  local good,err=valid(data)
+  profile("validate",started)
   if not good then return nil, err end
   return data
 end
@@ -76,7 +97,10 @@ function Own.decode_remote(bytes)
   if #data.categories < 50 or #data.ports < 15652 then
     return nil, L("Catalogo remoto incompleto (minimo: 50 sistemas e 15652 registros)")
   end
-  for _, g in ipairs(data.ports) do
+  local aliases = {fbneo = "fba", neocd = "neogeocd", sgfx = "supergrafx",
+    wonderswancol = "wonderswancolor", ["psp-minis"]="psp"}
+  for i, g in ipairs(data.ports) do
+    Jobs.checkpoint(i)
     local cover = g.cover
     if cover ~= nil and cover ~= "" then
       if type(cover) ~= "string" or #cover > 512 or cover:find("..", 1, true)
@@ -85,8 +109,6 @@ function Own.decode_remote(bytes)
       end
       local sys = cover:match("/covers/([^/]+)/")
       -- O catalogo preserva os IDs originais; as pastas de midia usam aliases do ES.
-      local aliases = {fbneo = "fba", neocd = "neogeocd", sgfx = "supergrafx",
-        wonderswancol = "wonderswancolor", ["psp-minis"]="psp"}
       if sys ~= g.system_id and sys ~= aliases[g.system_id] then
         return nil, L("Capa de outro sistema")
       end
@@ -98,8 +120,8 @@ end
 -- So chamar apos decode_remote e normalizacao integral pelo Catalog.
 -- O principal so muda apos gravacao e verificacao da copia temporaria.
 function Own.commit_remote(bytes)
-  if not save_atomic(Own.path, bytes) then return false end
-  if not save_atomic(Own.backup_path, bytes) then
+  if U.read_file(Own.path) ~= bytes and not save_atomic(Own.path, bytes) then return false end
+  if U.read_file(Own.backup_path) ~= bytes and not save_atomic(Own.backup_path, bytes) then
     U.log("catalogo proprio: backup anterior preservado; falha ao gravar novo backup")
   end
   return true

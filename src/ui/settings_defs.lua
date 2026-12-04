@@ -66,12 +66,9 @@ local appearance = {
     { kind = "value", label = L("Tema"), desc = L("Escolha a aparência do R36S ROM STORE. A mudança vale na hora."),
       value = theme_name, on_a = function() App.push("themes") end },
     { kind = "value", label = L("Cores"), icon = "set_appearance",
-      desc = L("Escolha uma paleta para os dois temas. A cor altera fundos, painéis e destaques, sem mudar o layout. A escolha fica salva."),
+      desc = L("Escolha uma paleta para cada tema. A cor altera fundos, painéis e destaques sem mudar o layout. A escolha fica salva."),
       value = function() return L(require("ui.color_schemes").label(Themes.color_id())) end,
-      nudge = function(dir,wrap)
-        local next_id=require("ui.color_schemes").step(Themes.color_id(),dir,wrap)
-        if next_id~=Themes.color_id() then Themes.set_color(next_id) end
-      end, on_a=function() end },
+      on_a = function() App.push("colors") end },
     { kind="action",label=L("Resolução da tela"),desc=L("Escolha Automático ou teste uma resolução da lista de modos comuns e detectados. Sem confirmação em 15 segundos, o modo anterior é restaurado. A escolha confirmada fica salva; se for necessário reaplicar na abertura, confirme novamente para evitar tela preta."),on_a=function() App.push("resolution") end },
     { kind = "value", label = L("Tamanho do texto"), icon = "set_text",
       desc = L("Esquerda/direita aumenta ou diminui o texto de todo o aplicativo. Se um texto não couber no espaço da tela, ele diminui sozinho até o tamanho padrão e, se ainda assim não couber, é encurtado com reticências. A escolha fica salva."),
@@ -127,8 +124,9 @@ local appearance = {
           body = L("O hub volta ao Pulse Edition, às cores originais, ao tamanho de texto padrão e às animações ligadas."),
           buttons = { { label = L("RESTAURAR"), fn = function()
             local first = Themes.by_id and Themes.by_id[Themes.FIRST] and Themes.FIRST or Themes.DEFAULT
-            Prefs.set("ui_color","original")
+            Prefs.set("ui_color",nil)
             Themes.apply(first,true)
+            Themes.set_color("original")
             App.set_font_level("normal")
             App.anim = true; Prefs.set("anim", "1")
             App.toast(L("Aparência original restaurada."), "ok")
@@ -680,10 +678,25 @@ local console = {
   end,
 }
 
+local perf=require("core.performance")
+local performance={
+  id="performance",icon="set_console",color="accent",
+  name=L("Desempenho"),desc=L("Ajuste de FPS, memória e efeitos da interface."),
+  status=function() return L(perf.label()) end,
+  rows={
+    {kind="value",label=L("Modo de desempenho"),desc=L("Automático adapta os recursos; Leve: 30 FPS; Equilibrado: 45 FPS; Alto desempenho: até 60 FPS."),
+      value=function() return L(perf.label()) end,nudge=function(dir,wrap) perf.step(dir,wrap) end},
+    {kind="info",label=L("Perfil ativo"),value=function() return L(perf.label(perf.effective)) end},
+    {kind="info",label="FPS",value=function() return perf.fps and string.format("%.1f",perf.fps) or "—" end},
+    {kind="info",label="CPU",value=function() local d=require("core.resource_monitor").snapshot();return d.cpu and d.cpu.."%" or "—" end},
+    {kind="info",label=L("RAM disponível"),value=function() local d=require("core.resource_monitor").snapshot();return d.available_mb and d.available_mb.." MB" or "—" end},
+  },
+}
+
 -- notificacoes passaram para Preferencias (a tabela fica para referencia)
 local _ = notifications
 D.LIST = {
-  X.prefs_category(), appearance, audio,
+  X.prefs_category(), appearance, performance, audio,
   network,
   X.catalog_category(), downloads,
   X.storage_category(), battery, controls, console,

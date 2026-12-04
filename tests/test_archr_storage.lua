@@ -64,3 +64,19 @@ assert(not ROM.get("sd1","gba").available,"removed selected root must not fall b
 assert(not ROM.validate("/userdata/roms/gba","gba"))
 assert(ROM.select("sd1",nil));assert(ROM.get("sd1","gba").path=="/storage/roms/gba")
 print("Universal ROM storage: muOS, Knulli, ROCKNIX fixtures, manual choice, old path, removed card and OS guard OK")
+
+-- Exact aliases from Arch R issue #8, including card2's intermediate link.
+setup({["/roms"]="sd",["/storage/roms"]="sd",["/storage/roms/gba"]="sd",
+       ["/roms2"]="sd2",["/run/archr/card2"]="sd2",
+       ["/storage/games-external/roms"]="sd2",["/storage/games-external/roms/gba"]="sd2"})
+links["/roms"]="/storage/roms"
+links["/roms2"]="/storage/games-external/roms"
+links["/run/archr/card2"]="/storage/games-external/roms"
+cfg='<systemList><system><name>gba</name><path>/run/archr/card2/gba</path></system></systemList>'
+assert(ROM.get("sd1","gba").path=="/storage/roms/gba")
+assert(ROM.get("sd2","gba").path=="/storage/games-external/roms/gba")
+assert(ROM.get("sd1","gba").available and ROM.get("sd2","gba").available)
+links["/storage/games-external/roms/gba"]="/outside"
+ROM.invalidate()
+assert(not ROM.get("sd2","gba").available)
+print("Arch R issue #8: canonical SD1 and SD2 aliases accepted; nested symlink rejected")

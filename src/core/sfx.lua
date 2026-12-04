@@ -56,9 +56,10 @@ local function play(name)
     S.sounds[name] = src
   end
   if not src then return end
-  src:stop()
-  src:setVolume(S.volume / 100)
-  src:play()
+  local ok=pcall(function()
+    src:stop();src:setVolume(S.volume/100);src:play()
+  end)
+  if not ok then S.ok=false end
 end
 
 --- som de navegacao (so com "Efeitos sonoros" ligado)

@@ -6,6 +6,7 @@ Este registro distingue versões distribuídas no canal público de versões de 
 
 | Versão | Release | Publicação original (UTC) |
 |---|---|---|
+| 0.7.10-beta | [Downloads](https://github.com/JammesPark/R36S-ROM-STORE/releases/tag/store-v0.7.10-beta) | 2026-12-04 |
 | 0.7.9-beta | [Downloads](https://github.com/JammesPark/R36S-ROM-STORE/releases/tag/store-v0.7.9-beta) | 2026-12-02 |
 | 0.7.8-beta | [Downloads](https://github.com/JammesPark/R36S-ROM-STORE/releases/tag/store-v0.7.8-beta) | 2026-12-01 |
 | 0.7.7-beta | [Downloads](https://github.com/JammesPark/R36S-ROM-STORE/releases/tag/store-v0.7.7-beta) | 2026-12-01 |

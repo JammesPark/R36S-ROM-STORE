@@ -16,11 +16,11 @@ local Prefs=require("core.prefs")
 local Schemes=require("ui.color_schemes")
 
 local M = { list = {}, current = "neongrid", DEFAULT = "neongrid" }
--- Edicao Experimental: somente Tema Padrao e Neon Grid sao permitidos.
--- Os outros temas nao sao mais carregados nem exibidos no seletor.
+-- Edicao Experimental: Pulse, Matrix e Voltage integrados.
+-- Temas descontinuados permanecem excluidos do seletor.
 M.FIRST = "neongrid"
-M.ALLOWED = { default = true, neongrid = true }
-M.ORDER = { "neongrid", "default" }
+M.ALLOWED = { default = true, neongrid = true, voltage = true }
+M.ORDER = { "neongrid", "default", "voltage" }
 -- ids antigos -> ids atuais (quem usava o tema antigo continua com ele, ja renomeado)
 M.ALIASES = { xbox = "neongrid" }
 local function resolve(id) return M.ALIASES[id] or id end
@@ -56,11 +56,11 @@ local function load_def(dir, builtin)
     if c then th.buttons[k] = c end
   end
   local st = type(d.style) == "table" and d.style or {}
-  local BGS = { modern = true, neongrid = true, wii = true, pastel = true, xdash = true }
+  local BGS = { modern = true, neongrid = true, wii = true, pastel = true, xdash = true, voltage = true }
   th.style.background = BGS[st.background] and st.background or "retro"
   -- layout da tela inicial: "channels" (grade de canais: Wii Blue e NEON GRID),
   -- "dashboard" (painel NEON GRID antigo) ou o classico (lista)
-  local LAYS = { dashboard = true, channels = true, carousel = true, xdash = true, force = true }
+  local LAYS = { dashboard = true, channels = true, carousel = true, xdash = true, force = true, voltage = true }
   th.style.layout = LAYS[st.layout or ""] and st.layout or nil
   -- listas de ports: "grid" = grade de capas com o port escolhido em destaque (Neon Grid)
   th.style.list = (st.list == "grid") and "grid" or nil

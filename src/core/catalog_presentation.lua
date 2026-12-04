@@ -8,6 +8,7 @@ local extensions = {mgw=true, rom=true, mx2=true, unf=true, pak=true, sc=true, s
   sms=true, md=true, gen=true, col=true, dsk=true, cas=true}
 function P.title(name, url)
   if type(name) ~= "string" or type(url) ~= "string" then return name end
+  if not name:find(".",1,true) then return name end
   local stem, ext = name:match("^(.-)%.([%w]+)$")
   if not stem or stem == "" or not extensions[ext:lower()] then return name end
   local path = url:match("^[^?#]+") or ""

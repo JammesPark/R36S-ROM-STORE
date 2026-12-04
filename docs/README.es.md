@@ -9,7 +9,7 @@
 
 [🇧🇷 Português](../README.md) · [🇺🇸 English](README.en.md) · [🇪🇸 Español](README.es.md) · [🇷🇺 Русский](README.ru.md)
 
-**Estado:** 0.7.9-beta — versión oficial BETA.
+**Estado:** 0.7.10-beta — versión oficial BETA.
 
 ## Acerca del proyecto
 
@@ -26,8 +26,8 @@ Software Beta: haga copias de seguridad. Descargue y utilice únicamente conteni
 | | Download |
 |---|---|
 | Instalador automático (.sh) — versión oficial activa con OTA | [SH](https://raw.githubusercontent.com/JammesPark/R36S-ROM-STORE/main/INSTALAR_R36S_ROM_STORE.sh) |
-| Instalación completa con OTA | [ZIP](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.9-beta/R36S_ROM_STORE_0.7.9-beta.zip) |
-| Actualización manual | [UPDATE.zip](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.9-beta/R36S_ROM_STORE_0.7.9-beta_UPDATE.zip) |
+| Instalación completa con OTA | [ZIP](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.10-beta/R36S_ROM_STORE_0.7.10-beta.zip) |
+| Actualización manual | [UPDATE.zip](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.10-beta/R36S_ROM_STORE_0.7.10-beta_UPDATE.zip) |
 | Versiones anteriores | [Releases](https://github.com/JammesPark/R36S-ROM-STORE/releases) |
 
 Para migrar desde 0.7.0-beta o anterior, use el SH o ZIP completo. UPDATE.zip requiere la nueva estructura r36sromstore/. Haga una copia de seguridad. El canal OTA anterior permanece en 0.7.0-beta. El SH del nuevo canal pasó las pruebas automatizadas; falta confirmar su prueba física independiente.
@@ -40,6 +40,8 @@ Para migrar desde 0.7.0-beta o anterior, use el SH o ZIP completo. UPDATE.zip re
 
 
 Matrix es el tema predeterminado en instalaciones nuevas; Pulse es alternativo. Colores independientes y vistas Lista, Cuadrícula y Vitrina. Capturas reales de la aplicación a 640×480 en un entorno aislado, no mediciones de hardware físico.
+
+Voltage Edition también está integrado, con diez paletas de colores independientes por tema. El tema Rebel no se incluye en esta versión.
 
 ## Funciones
 

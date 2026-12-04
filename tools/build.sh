@@ -20,6 +20,18 @@ mkdir -p "$OUT"
 rm -rf "$OUT/ports"
 mkdir -p "$OUT/ports/r36sromstore"
 cp -a "$ROOT/port/r36sromstore/." "$OUT/ports/r36sromstore/"
+if [ -n "${LOVE_COMPAT_DIR:-}" ]; then
+  (cd "$LOVE_COMPAT_DIR" && sha256sum -c SHA256SUMS.txt)
+  mkdir -p "$OUT/ports/r36sromstore/runtime-compat/aarch64"
+  cp "$LOVE_COMPAT_DIR"/libtheoradec.so.1 "$LOVE_COMPAT_DIR"/libogg.so.0 "$LOVE_COMPAT_DIR"/LICENSE-*.txt "$LOVE_COMPAT_DIR"/DEBIAN-PACKAGES.txt "$LOVE_COMPAT_DIR"/SHA256SUMS.txt "$OUT/ports/r36sromstore/runtime-compat/aarch64/"
+fi
+# Explicit opt-in from the private ARM64 build job only.
+if [ -n "${ARIA2_BUNDLE_DIR:-}" ]; then
+  ( cd "$ARIA2_BUNDLE_DIR" && sha256sum -c aria2c-arm64.sha256 )
+  cp -- "$ARIA2_BUNDLE_DIR/aria2c-arm64" "$ARIA2_BUNDLE_DIR/aria2c-arm64.sha256" "$OUT/ports/r36sromstore/bin/"
+  chmod 755 "$OUT/ports/r36sromstore/bin/aria2c-arm64"
+  cp -- "$ARIA2_BUNDLE_DIR/ARIA2-COPYING.txt" "$ARIA2_BUNDLE_DIR/ARIA2-BUILD.txt" "$OUT/ports/r36sromstore/licenses/"
+fi
 LOGO="$ROOT/port/r36sromstore/logo_hd.png"
 [ -f "$LOGO" ] || LOGO="$ROOT/src/assets/logo/logo_splash.png"
 "${ART_PYTHON:-python3}" "$ROOT/tools/render_romstore_art.py" --logo "$LOGO" --out "$OUT/ports/r36sromstore"

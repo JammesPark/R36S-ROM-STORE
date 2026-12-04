@@ -52,7 +52,7 @@ local App = {
 }
 _G.App = App
 
-local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "netdiag", "update", "themes", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports", "resolution", "romroots" }
+local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "netdiag", "update", "themes", "colors", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports", "resolution", "romroots" }
 
 ---------------------------------------------------------------------------
 -- Navegacao
@@ -106,7 +106,7 @@ end
 
 --- Animacoes decorativas (pulsos, troca automatica do destaque).
 --- Desligadas pelo usuario ou pelo modo economico.
-function App.animations() return App.anim and not App.eco end
+function App.animations() return App.anim and not App.eco and require("core.performance").profile().animations end
 --- valor de um pulso: fixo (base) quando as animacoes estao desligadas
 function App.pulse(base, amp, speed)
   if not App.animations() then return base end
@@ -786,6 +786,8 @@ function love.resize(w, h)
 end
 
 function love.load(args)
+  require("core.performance").init()
+  require("core.frame_jobs").enabled=true
   love.mouse.setVisible(false)
   lg.setDefaultFilter("linear", "linear")
   T.load()
@@ -809,21 +811,28 @@ function love.load(args)
     { L("Carregando configurações..."), function() Covers.init(); Music.init(); Sfx.load() end },
     { L("Lendo ROMs instaladas..."), function() Manifest.load(); Downloads.load(); Manifest.rescan() end },
     { L("Preparando ferramentas..."), function()
+      local function measured(label,fn,...)
+        local t=love.timer.getTime()
+        local ok,v,w=pcall(fn,...)
+        U.log("boot tools:",label,string.format("%.0f ms",(love.timer.getTime()-t)*1000))
+        if not ok then U.log("boot tools: error",label,tostring(v)) end
+        return ok,v,w
+      end
       require("core.net").start_watch(4)   -- estado do Wi-Fi (rodape do menu) sem travar a tela
       Stream.on_notify = function(text, kind) App.toast(text, kind) end
       Recorder.on_notify = function(text, kind) App.toast(text, kind) end
       os.execute("mkdir -p " .. U.shq(C.TMP_DIR) .. " 2>/dev/null")
-      pcall(require("core.temp_cleanup").run,C.APP_DIR,love.filesystem.getSaveDirectory())
+      measured("temp_cleanup",require("core.temp_cleanup").run,C.APP_DIR,love.filesystem.getSaveDirectory())
       -- restos de instalacoes interrompidas (ex.: console desligado no meio)
       os.execute("rm -rf " .. U.shq(C.TMP_DIR) .. "/job_* " .. U.shq(C.TMP_DIR) .. "/runtimes_job 2>/dev/null")
-      pcall(Runtimes.recover)
+      measured("runtimes_recover",Runtimes.recover)
       -- Gerenciador do PortMaster: conclui (e confere) uma operacao interrompida
-      pcall(PM.recover)
+      measured("portmaster_recover",PM.recover)
       -- BIOS: instalacao interrompida (console desligou no meio) e desfeita
-      local okb, bmsg = pcall(require("core.bios").recover)
+      local okb, bmsg = measured("bios_recover",require("core.bios").recover)
       if okb and bmsg then App.bios_boot_notice = bmsg elseif not okb then U.log("BIOS: falha na recuperação:", tostring(bmsg)) end
       -- Verificador de compatibilidade: identifica o console uma vez (sem internet)
-      pcall(function()
+      measured("compat_detect",function()
         local env=require("core.compat").detect()
         U.log("diagnóstico: modelo",env.model or "?", "placa",env.board or "?", "SoC",env.soc or "?", "firmware",env.os_name or "?",env.os_version or "?", "kernel",env.kernel or "?")
         local D=require("core.manual_display")
@@ -832,9 +841,12 @@ function love.load(args)
         U.log("video: modos informados pelo SDL",table.concat(modes,", "), "modelo detectado",D.device and (D.device.name or D.device.model) or "?")
       end)
       -- versao anterior do hub: remove o servico de LED que ela pode ter criado
-      pcall(function() require("core.r36ctl").cleanup_old_led_service() end)
+      measured("led_cleanup",function() require("core.r36ctl").cleanup_old_led_service() end)
       -- capa/logo do hub na lista de Ports do EmulationStation (so a entrada do hub)
-      local okg, what, gerr = pcall(require("core.esgamelist").ensure)
+      local okg, what, gerr = true, nil, nil
+      if os.getenv("R36SBR_AMBER_COVER_MANAGED") ~= "1" then
+        okg, what, gerr = measured("gamelist",require("core.esgamelist").ensure)
+      end
       if okg and what then
         App.boot_gamelist = what
         U.log("gamelist.xml: entrada do hub", what)
@@ -862,11 +874,10 @@ function love.load(args)
       App.boot_toasts[#App.boot_toasts + 1] = { L("Catálogo próprio indisponível: ") .. tostring(App.catalog_load_error), "warn" }
     end
     -- aviso de versao nova no alto da tela inicial (consulta leve em segundo plano)
-    require("core.updnotice").start()
+    App.online_notice_at=App.t+2
     -- Atualizacao do catalogo proprio em segundo plano; nao e OTA do sistema.
     if not os.getenv("R36SBR_AUTOTEST") and not os.getenv("R36SBR_INSTALLTEST") then
-      App.net_services_ready=true
-      App.refresh_catalog(false)
+      App.online_catalog_at=App.t+6
     end
     -- atualizacao: confirma a versao nova (o app abriu) ou conclui uma recuperacao
     local okn, notice = pcall(UpdMgr.on_boot)
@@ -1167,12 +1178,21 @@ end
 function love.update(dt)
   if App.quitting then return end
   if UpdMgr.restart_needed then Input.update(math.min(dt,0.1)); return end
+  local raw_dt=dt
   dt = math.min(dt, 0.1)
   App.t = App.t + dt
   -- Resolution trial watchdog runs even if another screen overlays the selector.
   if App.resolution_trial then App.resolution_trial:update() end
   local resources=require("core.resource_monitor")
   resources.update()
+  local perf=require("core.performance")
+  local screen=App.current()
+  local boot=screen and screen.name=="splash"
+  perf.update(raw_dt,resources.snapshot(),screen and not boot and not App.eco and not App.autotest and not App.itest,boot)
+  local job_fps=App.eco and math.min(C.ECO_FPS,perf.profile().fps) or perf.profile().fps
+  require("core.frame_jobs").update(perf.work_budget(boot,job_fps))
+  if App.online_notice_at and App.t>=App.online_notice_at then App.online_notice_at=nil;require("core.updnotice").start() end
+  if App.online_catalog_at and App.t>=App.online_catalog_at then App.online_catalog_at=nil;App.net_services_ready=true;App.refresh_catalog(false) end
   local low=resources.low_memory()
   if low~=App.memory_pressure then
     App.memory_pressure=low;Covers.memory_pressure(low)
@@ -1281,7 +1301,7 @@ function love.update(dt)
   maybe_show_update_popup()
   -- Separate theme notice, never enables application OTA.
   local cur=App.current()
-  if not App.itest and not App.autotest and cur and cur.name=="menu" and not App.theme_update_started and not Downloads.active() and not App.dialog then
+  if not App.itest and not App.autotest and cur and cur.name=="menu" and App.net_services_ready and not App.theme_update_started and not Downloads.active() and not App.dialog then
     local net=require("core.net").current()
     if net and net.connected then
       App.theme_update_started=true
@@ -1390,7 +1410,7 @@ local function draw_live_badges()
 end
 
 function love.draw()
-  Covers.begin_frame()
+  Covers.begin_frame(require("core.performance").profile())
   G.clip_reset()
   -- Alguns firmwares atualizam a resolucao sem enviar love.resize.
   -- Conferir apenas os dois inteiros reais, sem reabrir a janela.
@@ -1526,7 +1546,10 @@ function love.run()
     local start = love.timer.getTime()
     -- modo economico (Configuracoes > Bateria e energia): menos quadros por segundo
     -- Eleva somente o limite de render durante transmissão ativa; preserva a preferência eco.
-    local fps_limit = App.eco and math.max(C.ECO_FPS, math.min(C.MAX_FPS, Stream.active_fps())) or C.MAX_FPS
+    local cap=math.min(C.MAX_FPS,require("core.performance").profile().fps)
+    local screen=App.current()
+    local boot=screen and screen.name=="splash"
+    local fps_limit=boot and 30 or math.max(App.eco and math.min(cap,C.ECO_FPS) or cap,math.min(C.MAX_FPS,Stream.active_fps()))
     local frame = 1 / fps_limit
     love.event.pump()
     for name, a, b, c, d, e, f in love.event.poll() do

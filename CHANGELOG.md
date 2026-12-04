@@ -1,5 +1,13 @@
 # Histórico de versões
 
+## [0.7.10-beta] - 2026-12-04
+
+- Correções ArchR: parâmetros de lançamento e cores padrão dos emuladores, resolução segura dos caminhos de SD1/SD2, migração dos caminhos de arte (issues #6, #7, #8 e #9).
+- Compatibilidade AmberELEC com codecs LÖVE ARM64 e recuperação de arte no EmulationStation; otimização da inicialização e do catálogo.
+- Aria2 ARM64 integrado, recuperação segura de downloads e melhorias de desempenho.
+- Voltage Edition com nome original em inglês, Pulse e Matrix; seletor de dez paletas independentes. Rebel não incluído nesta entrega.
+- Validação automatizada antes da publicação. Validação física da nova oficial e retorno da equipe ArchR ainda pendentes.
+
 ## [0.7.9-beta] - 2026-12-02
 
 - Adaptação automática para telas quadradas como R36S Plus 720x720, com melhor aproveitamento dos painéis e preservação de 640x480 e widescreen.

@@ -87,3 +87,17 @@ assert(Themes.set_color("blue"))
 Themes.init()
 assert(Themes.current=="default" and Themes.color_id()=="blue")
 print("THEME COLORS: OK - migracao, isolamento, persistencia e paletas originais")
+
+
+local ff=assert(io.open("src/themes/voltage/theme.json","r"))
+local m=assert(require("lib.json").decode(ff:read("*a")));ff:close()
+local colors={}
+for k,v in pairs(m.colors) do colors[k]=T.parse_hex(v) end
+Themes.by_id.voltage={colors=colors,buttons={},style={layout="voltage"}}
+assert(Themes.apply("voltage",true) and Themes.color_id()=="original")
+assert(Themes.set_color("yellow"))
+assert(Themes.apply("default",true) and Themes.color_id()=="blue")
+assert(Themes.apply("voltage",true) and Themes.color_id()=="yellow")
+assert(Themes.set_color("mono"))
+assert(not Themes.apply("rebel",true))
+print("PASS three independent theme color preferences; Rebel unavailable")

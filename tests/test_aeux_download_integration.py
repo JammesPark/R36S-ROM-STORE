@@ -46,9 +46,27 @@ case "$1" in
 head) wc -c < "$TEST_FIXTURE"; exit 0 ;;
 get)
   printf '%s\\n' "$$" > "$4.owner"
-  if [ "$TEST_STATUS" = partial ]; then head -c 10 "$TEST_FIXTURE" > "$3"
-  else cp "$TEST_FIXTURE" "$3"; fi
-  if [ "$TEST_STATUS" = error ]; then printf '22\\n' > "$5"; exit 22; fi
+  case "$TEST_STATUS" in
+    segmented_promoted|segmented_error)
+      printf '1\\n' > "$5.aria2"
+      mkdir "$3.accel"
+      cp "$TEST_FIXTURE" "$3.accel/payload"
+      mv "$3.accel/payload" "$3"
+      rmdir "$3.accel"
+      ;;
+    segmented_unpromoted)
+      printf '1\\n' > "$5.aria2"
+      mkdir "$3.accel"
+      cp "$TEST_FIXTURE" "$3.accel/payload"
+      touch "$3.accel/payload.aria2"
+      # Progress alone must not allow a staged segmented file to install.
+      n=$(wc -c < "$TEST_FIXTURE")
+      printf '%sB/%sB(100%%)\\n' "$n" "$n"
+      ;;
+    partial) head -c 10 "$TEST_FIXTURE" > "$3" ;;
+    *) cp "$TEST_FIXTURE" "$3" ;;
+  esac
+  if [ "$TEST_STATUS" = error ] || [ "$TEST_STATUS" = segmented_error ]; then printf '22\\n' > "$5"; exit 22; fi
   if [ "$TEST_STATUS" = normal ]; then printf '0\\n' > "$5"; exit 0; fi
   # Only kill this test's wrapper, after verifying its exact identifying argv.
   tr '\\000' '\\n' < "/proc/$PPID/cmdline" | grep -Fx r36s-rom-download >/dev/null || exit 99
@@ -83,3 +101,8 @@ exit 2
     case("incomplete download without status",src,"mame","fixture.zip","partial","error","net_error")
     case("raw ROM without SHA-256",raw,"gba","fixture.gba","missing","error","net_error")
     case("raw ROM with SHA-256",raw,"gba","fixture.gba","missing","done",sha=hashlib.sha256(raw.read_bytes()).hexdigest())
+
+    case("segmented payload promoted, missing status",src,"mame","fixture.zip","segmented_promoted","done")
+    case("segmented payload promoted but corrupt",corrupt,"mame","fixture.zip","segmented_promoted","error","bad_zip")
+    case("segmented progress 100% without promotion",src,"mame","fixture.zip","segmented_unpromoted","error","net_error")
+    case("segmented explicit HTTP error after promotion",src,"mame","fixture.zip","segmented_error","error","http_error")

@@ -8,6 +8,7 @@ local U = require("lib.util")
 local lg = love.graphics
 
 local G = { sx = 1, ox = 0, oy = 0 }
+local Voltage=require("ui.voltage")
 
 --- Recorte em coordenadas logicas (640x480), respeitando a escala da tela
 -- Recortes aninhados: um recorte dentro de outro fica so na intersecao, e o
@@ -41,12 +42,14 @@ end
 local function rr(r) return (r or 0) * (T.style.round or 1) end
 
 function G.rect(x, y, w, h, c, r, a)
+  if Voltage.active() and (r or 0)>=3 and w>=24 and h>=22 then Voltage.shape("fill",x,y,w,h,c,a);return end
   G.color(c, a)
   r = rr(r)
   lg.rectangle("fill", x, y, w, h, r, r)
 end
 
 function G.frame(x, y, w, h, c, r, lw, a)
+  if Voltage.active() and (r or 0)>=3 and w>=24 and h>=22 then lg.setLineWidth(lw or 1);Voltage.shape("line",x+.5,y+.5,w-1,h-1,c,a);return end
   G.color(c, a)
   lg.setLineWidth(lw or 1)
   r = rr(r)
@@ -57,6 +60,13 @@ end
 function G.panel(x, y, w, h, opts)
   opts = opts or {}
   local r = opts.r or 8
+  if Voltage.active() then
+    Voltage.shape("fill",x,y,w,h,opts.bg or T.c.bg1)
+    lg.setLineWidth(opts.lw or 1)
+    Voltage.shape("line",x+.5,y+.5,w-1,h-1,opts.border or T.c.line)
+    G.rect(x+1,y+1,math.min(w-12,56),2,T.c.accent,0)
+    return
+  end
   G.rect(x + 3, y + 4, w, h, T.c.shadow, r)
   G.rect(x, y, w, h, opts.bg or T.c.bg1, r)
   G.frame(x, y, w, h, opts.border or T.c.line, r, opts.lw or 1)
@@ -143,8 +153,8 @@ function G.text(font, s, x, y, c, align, w)
   end
 end
 
-function G.text_fit(font, s, x, y, maxw, c)
-  s = I18N.tr(s)
+function G.text_fit(font, s, x, y, maxw, c, literal)
+  if not literal then s = I18N.tr(s) end
   font = G.fit(font, s, maxw)
   lg.setFont(font)
   G.color(c or T.c.text)
@@ -199,6 +209,10 @@ end
 --- Botao do controle desenhado (circulo com letra)
 function G.button_icon(btn, x, y, override)
   local c = override or T.btn[btn] or T.c.dim
+  if Voltage.active() and (btn=="a" or btn=="b" or btn=="x" or btn=="y") then
+    Voltage.shape("fill",x,y,16,16,c,1,4)
+    G.text(T.f.pix8,btn:upper(),x+4,y+4,T.c.bg0);return 16
+  end
   if btn == "a" or btn == "b" or btn == "x" or btn == "y" then
     G.color(c)
     lg.circle("fill", x + 8, y + 8, 8)
@@ -528,6 +542,7 @@ function G.build_background()
   if G.bg and G.bg.release then G.bg:release() end
   local cv = lg.newCanvas(T.W, T.H)
   lg.setCanvas(cv)
+  if T.style.background=="voltage" then Voltage.background();lg.setCanvas();G.bg=cv;return end
   if T.style.background == "pastel" then
     background_pastel(cv)
     lg.setCanvas()
@@ -740,6 +755,13 @@ function G.card(x, y, w, h, on, k, r, tint)
   r = r or 10
   local st, cd = T.style, T.style.card
   local fc = st.focus or T.c.accent
+  if Voltage.active() then
+    Voltage.shape("fill",x,y,w,h,on and T.c.bg3 or T.c.bg2)
+    lg.setLineWidth(on and 2 or 1)
+    Voltage.shape("line",x+.5,y+.5,w-1,h-1,on and fc or (tint or T.c.line))
+    if on then G.rect(x+1,y+6,3,h-12,fc,0) end
+    return G.card_palette(on),x,y,w,h
+  end
   if st.effect == "soft" and k > 0 then
     local g = 3 * k
     x, y, w, h = x - g, y - g, w + 2 * g, h + 2 * g
@@ -799,6 +821,7 @@ end
 
 --- Cabecalho padrao das telas da loja
 function G.header(title, right)
+  if Voltage.active() then return Voltage.header(G,title,right) end
   if T.style.chrome == "pill" then
     G.rect(8, 6, T.W - 16, 36, T.c.shadow, 18)
     G.rect(8, 4, T.W - 16, 36, T.c.bg1, 18)

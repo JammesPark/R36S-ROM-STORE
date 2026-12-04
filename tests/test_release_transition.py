@@ -112,7 +112,7 @@ def check(installer):
     feed = json.loads((out/"ota/rom-store/update.json").read_text())
     ota = out / feed["url"].split("/")[-1]
     assert digest(ota) == feed["sha256"] and ota.stat().st_size == feed["size"]
-    assert feed["version"] == "0.7.9-beta" and feed["min_version"] == "0.7.1-beta"
+    assert feed["version"] == "0.7.10-beta" and feed["min_version"] == "0.7.1-beta"
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
         harness=root/"harness"
@@ -138,9 +138,17 @@ def check(installer):
                 full.extractall(ports)
             # Run the real launcher. Replace just the handheld process with a no-op at first boot.
             fake=root/"fake";fake.mkdir(exist_ok=True)
-            (fake/"love").write_text("#!/bin/sh\nexit 0\n");(fake/"love").chmod(0o755)
-            subprocess.run(["bash",str(ports/"R36S ROM STORE.sh")],check=True,timeout=30,
-                           stdout=subprocess.DEVNULL,env=dict(os.environ,PATH=str(fake)+":"+os.environ["PATH"],XDG_DATA_HOME=str(root/"empty")))
+            # The new launcher verifies the runtime version before executing.
+            # Keep that production check intact and emulate both entry points.
+            marker=root/("love-launched-"+version)
+            (fake/"love").write_text('#!/bin/sh\nif [ "$1" = "--version" ]; then printf "LOVE 11.5\\n"; exit 0; fi\n[ "$#" = 1 ] && [ -f "$1" ] || exit 64\nprintf "%s\\n" "$1" > "$MOCK_LOVE_MARKER"\n');(fake/"love").chmod(0o755)
+            result=subprocess.run(["bash",str(ports/"R36S ROM STORE.sh")],timeout=30,
+                           stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,env=dict(os.environ,PATH=str(fake)+":"+os.environ["PATH"],XDG_DATA_HOME=str(root/"empty"),MOCK_LOVE_MARKER=str(marker)))
+            if result.returncode:
+                print(result.stdout,flush=True)
+                if (new/"log.txt").is_file():print((new/"log.txt").read_text(errors="replace"),flush=True)
+                result.check_returncode()
+            assert marker.is_file() and Path(marker.read_text().strip()).resolve()==(new/"game.love").resolve(), "Launcher did not run the migrated game"
             for f in old_conf.iterdir():
                 assert (new/f.relative_to(old)).read_bytes()==f.read_bytes()
             assert (new/"catalogo_proprio.zlib").read_bytes()==b"local catalog"
@@ -190,7 +198,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.1-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.1-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-072.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.2-beta/R36S_ROM_STORE_0.7.2-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -214,7 +222,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.2-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.2-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-073.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.3-beta/R36S_ROM_STORE_0.7.3-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -238,7 +246,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.3-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.3-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-074.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.4-beta/R36S_ROM_STORE_0.7.4-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -262,7 +270,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.4-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.4-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-075.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.5-beta/R36S_ROM_STORE_0.7.5-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -286,7 +294,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.5-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.5-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-076.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.6-beta/R36S_ROM_STORE_0.7.6-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -310,7 +318,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.6-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.6-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-077.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.7-beta/R36S_ROM_STORE_0.7.7-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -334,7 +342,7 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.7-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.7-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             # Use the exact previously published official package to exercise a real upgrade.
             oldzip=root/"official-078.zip"
             with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.8-beta/R36S_ROM_STORE_0.7.8-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
@@ -358,9 +366,33 @@ def check(installer):
             journal.write_text(journal.read_text().replace("state=pending","state=booting"))
             run(harness,fresh,oldapp,"boot")
             assert not journal.exists()
-            print("PASS actual 0.7.8-beta -> 0.7.9-beta OTA and preserved favorites",flush=True)
+            print("PASS actual 0.7.8-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
+            # Use the exact previously published official package to exercise a real upgrade.
+            oldzip=root/"official-079.zip"
+            with urlopen("https://github.com/JammesPark/R36S-ROM-STORE-UPDATES/releases/download/store-v0.7.9-beta/R36S_ROM_STORE_0.7.9-beta.zip",timeout=60) as r, oldzip.open("wb") as f:
+                shutil.copyfileobj(r,f)
+            assert digest(oldzip)=="1496aa76a60b21ba0c2e40a59abe2a4d56b8f6826ecca6d2da3b5f6da3a9d7ea"
+            oldports=root/"actual-079"/"ports";oldports.mkdir(parents=True)
+            with ZipFile(oldzip) as z:z.extractall(oldports)
+            oldapp=oldports/"r36sromstore"
+            oldcode=modules(oldapp/"game.love",root/"actual-079-modules")
+            (oldapp/"tmp").mkdir(exist_ok=True)
+            marker=oldapp/"conf/love/r36sromsstore/favorites.json"
+            marker.parent.mkdir(parents=True,exist_ok=True);marker.write_text('{"test":"preserve"}')
+            (serve/"feed.json").write_text(json.dumps(local_feed))
+            run(harness,oldcode,oldapp,"feed","available",URL=base+"feed.json",HASH=feed["sha256"],CURL_CA_BUNDLE=str(cert))
+            upgrade=dict(args,DEST=str(root/"upgrade-079.zip"))
+            run(harness,oldcode,oldapp,"download","done",**upgrade)
+            run(harness,oldcode,oldapp,"install","done",PACKAGE=upgrade["DEST"])
+            with ZipFile(installer) as z:assert (oldapp/"game.love").read_bytes()==z.read("r36sromstore/game.love")
+            assert marker.read_text()=='{"test":"preserve"}'
+            journal=oldapp/"backups/.journal"
+            journal.write_text(journal.read_text().replace("state=pending","state=booting"))
+            run(harness,fresh,oldapp,"boot")
+            assert not journal.exists()
+            print("PASS actual 0.7.9-beta -> 0.7.10-beta OTA and preserved favorites",flush=True)
             feed_test(local_feed,"uptodate")
-            feed_test(dict(local_feed,version="0.7.10-beta"),"available")
+            feed_test(dict(local_feed,version="0.7.11-beta"),"available")
             feed_test(dict(local_feed,sha256=""),"error")
             run(harness,fresh,app,"download","error","download_hash",**dict(args,HASH="0"*64))
             run(harness,fresh,app,"download","error","download_size",**dict(args,SIZE=str(feed["size"]+1)))

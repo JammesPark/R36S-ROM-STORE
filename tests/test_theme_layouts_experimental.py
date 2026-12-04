@@ -4,13 +4,13 @@ from pathlib import Path
 
 root = Path("src")
 theme_ids = {p.name for p in (root / "themes").iterdir() if p.is_dir()}
-assert theme_ids == {"default", "neongrid"}, f"Temas em game.love: {sorted(theme_ids)}"
-for obsolete in ("forcejedi", "forcesith", "pastel", "wiiblue"):
+assert theme_ids == {"default", "neongrid", "voltage"}, f"Temas em game.love: {sorted(theme_ids)}"
+for obsolete in ("forcejedi", "forcesith", "pastel", "wiiblue", "rebel"):
     assert not (root / "themes" / obsolete).exists(), f"Tema antigo presente: {obsolete}"
     assert not (Path("theme_packages") / obsolete).exists(), f"Pacote antigo: {obsolete}"
 core = (root / "core/themes.lua").read_text(encoding="utf-8")
-assert 'M.ALLOWED = { default = true, neongrid = true }' in core
-assert 'M.ORDER = { "neongrid", "default" }' in core
+assert 'M.ALLOWED = { default = true, neongrid = true, voltage = true }' in core
+assert 'M.ORDER = { "neongrid", "default", "voltage" }' in core
 assert 'M.FIRST = "neongrid"' in core
 assert 'DEFAULT = "neongrid"' in core
 store = (root / "ui/screens/store.lua").read_text(encoding="utf-8")
@@ -32,7 +32,7 @@ for code, color in {"JP": "#FF738A", "CN": "#FFC065", "TW": "#58E0A6", "HK": "#B
     assert f'{code} = T.hex("{color}")' in region, (code, color)
 for name in ("store.lua", "details.lua"):
     assert 'require("ui.region")' in (root / "ui/screens" / name).read_text(encoding="utf-8")
-print("EXPERIMENTAL LAYOUTS: OK (2 temas, 3 vistas, L2/R2, selos regionais)")
+print("EXPERIMENTAL LAYOUTS: OK (3 temas, 3 vistas, L2/R2, selos regionais)")
 
 # Cabecalhos aprovados e geometria 640x480 das marcas.
 menu = (root / "ui/screens/menu.lua").read_text(encoding="utf-8")

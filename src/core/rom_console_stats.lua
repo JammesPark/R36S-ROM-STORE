@@ -5,7 +5,7 @@ local U=require("lib.util")
 local Lib=require("core.library")
 local Ports=require("core.portstorage")
 local M={state="idle",total=nil,sd1=nil,sd2=nil,scan_time=0}
-local MAX_AGE=30
+local MAX_AGE=300
 
 local function card_root(card)
   local data=Ports.get(card)
@@ -33,14 +33,15 @@ function M.refresh(force)
   end
   local roots={sd1=card_root("sd1"),sd2=card_root("sd2")}
   -- Pasta -> conjunto das extensoes aceitas, segundo es_systems.cfg.
-  local paths,extensions={},{}
+  local paths,extensions,checked={},{},{}
   for _,sys in ipairs(Lib.systems) do
     local suffix=tostring(sys.path or ""):match("^/roms2?(/.+)$")
     if suffix and suffix~="/ports" and not suffix:match("^/ports/") then
       for card,root in pairs(roots) do
         if root then
           local dir=root..suffix
-          if U.is_dir(dir) and not U.exec_ok("test -L "..U.shq(dir)) then
+          if checked[dir]==nil then checked[dir]=U.is_dir(dir) and not U.exec_ok("test -L "..U.shq(dir)) or false end
+          if checked[dir] then
             if not extensions[dir] then
               paths[#paths+1]=dir
               extensions[dir]={}
@@ -67,9 +68,12 @@ function M.refresh(force)
     if not results or not results[1] or tonumber(results[1].rc or 0)~=0 then
       M.state="error";M.total=nil;M.sd1=nil;M.sd2=nil;return
     end
+    require("core.frame_jobs").run(function()
     local seen={}
     local count={sd1=0,sd2=0}
+    local i=0
     for file in (results[1].out or ""):gmatch("[^\n]+") do
+      i=i+1;require("core.frame_jobs").checkpoint(i)
       if not seen[file] then
         for _,dir in ipairs(paths) do
           if file:sub(1,#dir+1)==dir.."/" then
@@ -92,10 +96,14 @@ function M.refresh(force)
         end
       end
     end
+    return count
+    end,function(ok,count)
+    if not ok then M.state="error";M.total=nil;M.sd1=nil;M.sd2=nil;return end
     M.sd1=roots.sd1 and count.sd1 or nil
     M.sd2=roots.sd2 and count.sd2 or nil
     M.total=count.sd1+count.sd2
     M.scan_time=os.time();M.state="done"
+    end)
   end)
   return true
 end

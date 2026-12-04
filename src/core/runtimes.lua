@@ -147,16 +147,18 @@ function R.clear() if R.job and R.job.finished then R.job = nil end end
 
 --- Pasta do PortMaster que sera usada (para mostrar nas Configuracoes)
 function R.detect_pm()
-  local best, score = nil, 0
-  for _, d in ipairs(C.PORTMASTER_DIRS) do
-    if d and d ~= "" and d ~= "/PortMaster" then
-      local s = 0
-      if U.exec_ok("test -f " .. U.shq(d .. "/control.txt")) then s = s + 2 end
-      if U.exec_ok("test -d " .. U.shq(d .. "/libs")) then s = s + 1 end
-      if s > score then best, score = d, s end
+  local dirs,args={},{}
+  for _,d in ipairs(C.PORTMASTER_DIRS) do
+    if d and d~="" and d~="/PortMaster" then
+      dirs[#dirs+1]=d; args[#args+1]=U.shq(d)
     end
   end
-  return best
+  if #dirs==0 then return nil end
+  -- Preserve scores and tie order. Use shell builtins in one process and
+  -- return only a numeric index, not a path supplied by command output.
+  local out=U.capture("i=0; best=0; score=0; for d in "..table.concat(args," ")..
+    [[; do i=$((i+1)); s=0; [ -f "$d/control.txt" ] && s=$((s+2)); [ -d "$d/libs" ] && s=$((s+1)); if [ "$s" -gt "$score" ]; then score=$s; best=$i; fi; done; printf '%s\n' "$best"]])
+  return dirs[tonumber(out or "") or 0]
 end
 
 --- Na abertura: conclui com seguranca uma atualizacao interrompida (ex.: bateria)

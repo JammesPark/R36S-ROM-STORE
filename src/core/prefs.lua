@@ -25,7 +25,9 @@ end
 
 function P.set(k, v)
   if not P.data then P.load() end
-  P.data[k] = v ~= nil and tostring(v) or nil
+  v=v~=nil and tostring(v) or nil
+  if P.data[k]==v then return end
+  P.data[k]=v
   local keys = {}
   for key in pairs(P.data) do keys[#keys + 1] = key end
   table.sort(keys)

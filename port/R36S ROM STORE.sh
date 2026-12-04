@@ -11,21 +11,19 @@ XDG_DATA_HOME_ORIG="$XDG_DATA_HOME"
 BR_LD_SET=${LD_LIBRARY_PATH+1}; BR_LD_ORIG="$LD_LIBRARY_PATH"
 BR_SDL_SET=${SDL_GAMECONTROLLERCONFIG+1}; BR_SDL_ORIG="$SDL_GAMECONTROLLERCONFIG"
 
-if [ -d "/opt/system/Tools/PortMaster/" ]; then
-  controlfolder="/opt/system/Tools/PortMaster"
-elif [ -d "/opt/tools/PortMaster/" ]; then
-  controlfolder="/opt/tools/PortMaster"
-elif [ -d "$XDG_DATA_HOME/PortMaster/" ]; then
-  controlfolder="$XDG_DATA_HOME/PortMaster"
-else
-  controlfolder="/roms/ports/PortMaster"
-fi
+SCRIPT_REAL=$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
+SCRIPT_PARENT=$(dirname -- "$SCRIPT_REAL")
+controlfolder=""
+for pm_dir in /opt/system/Tools/PortMaster /opt/tools/PortMaster "$XDG_DATA_HOME/PortMaster" "$SCRIPT_PARENT/PortMaster" /roms/ports/PortMaster /roms2/ports/PortMaster /storage/roms/ports/PortMaster /storage/roms2/ports/PortMaster; do
+  if [ -f "$pm_dir/control.txt" ]; then controlfolder="$pm_dir"; break; fi
+done
+controlfolder=${controlfolder:-/roms/ports/PortMaster}
 
 HAS_PM=0
 if [ -f "$controlfolder/control.txt" ]; then
   source "$controlfolder/control.txt"
   [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
-  get_controls
+  if declare -F get_controls >/dev/null; then get_controls; fi
   HAS_PM=1
 fi
 
@@ -54,6 +52,138 @@ cd "$GAMEDIR" || exit 1
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 echo "[launcher] R36S ROM STORE BETA - $(date)"
 echo "[launcher] GAMEDIR=$GAMEDIR  PortMaster=$HAS_PM ($controlfolder)"
+# Prefer PortMaster firmware metadata, then standard os-release; no required .OS.
+if [ -z "${CFW_NAME:-}" ] && [ -r /etc/os-release ]; then
+  CFW_NAME=$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
+fi
+DEVICE_ARCH=${DEVICE_ARCH:-$(uname -m)}
+
+# BEGIN R36S runtime compatibility
+# Never install system libraries or add an empty/current-directory search path.
+r36s_add_libpath() {
+  [ -n "$1" ] && [ -d "$1" ] || return 0
+  case "$1" in *:*) return 0 ;; esac
+  case ":$R36S_LIBPATH:" in *":$1:"*) return 0 ;; esac
+  R36S_LIBPATH="$R36S_LIBPATH${R36S_LIBPATH:+:}$1"
+}
+r36s_add_existing_paths() {
+  local rest="$1" item
+  while [ -n "$rest" ]; do
+    item="${rest%%:*}"
+    case "$item" in /*) r36s_add_libpath "$item" ;; esac
+    case "$rest" in *:*) rest="${rest#*:}" ;; *) break ;; esac
+  done
+}
+r36s_probe_love() {
+  local binary="$1" paths="$2" report rc
+  [ -f "$binary" ] && [ -x "$binary" ] || { echo "[runtime] Not executable: $binary"; return 1; }
+  if command -v ldd >/dev/null 2>&1; then
+    report=$(LD_LIBRARY_PATH="$paths" ldd "$binary" 2>&1)
+    printf '[runtime] ldd %s:\n%s\n' "$binary" "$report"
+    # Skip an impossible primary probe on the affected firmware only.
+    case "${CFW_NAME:-}:${3:-}" in
+      AmberELEC:primary|AmberElec:primary|amberelec:primary)
+        if printf '%s\n' "$report" | grep -Eq '^[[:space:]]*libtheoradec\.so\.1[[:space:]]*=>[[:space:]]*not found[[:space:]]*$'; then
+          echo "[runtime] Skipping failed version probe: codec missing (ldd)"
+          return 1
+        fi ;;
+    esac
+  fi
+  if command -v timeout >/dev/null 2>&1; then
+    report=$(LD_LIBRARY_PATH="$paths" timeout 10 "$binary" --version 2>&1); rc=$?
+  else
+    report=$(LD_LIBRARY_PATH="$paths" "$binary" --version 2>&1); rc=$?
+  fi
+  printf '[runtime] Version probe rc=%s: %s\n' "$rc" "$report"
+  [ "$rc" -eq 0 ] && printf '%s\n' "$report" | grep -Eq '(^|[^0-9])11\.5([^0-9.]|$)'
+}
+r36s_check_compat() {
+  local dir="$1" expected name actual
+  [ -r "$dir/SHA256SUMS.txt" ] && command -v sha256sum >/dev/null 2>&1 || return 1
+  for name in libtheoradec.so.1 libogg.so.0; do
+    [ -f "$dir/$name" ] && [ ! -L "$dir/$name" ] || return 1
+    expected=$(awk -v n="$name" '$2==n { print $1 }' "$dir/SHA256SUMS.txt")
+    [[ "$expected" =~ ^[a-fA-F0-9]{64}$ ]] || return 1
+    actual=$(sha256sum "$dir/$name") || return 1
+    [ "${actual%% *}" = "$expected" ] || return 1
+  done
+}
+r36s_select_love() {
+  local system_love runtime_dir arch pm_paths probe_kind=other
+  R36S_LOVE_BINARY=""
+  R36S_LIBPATH=""
+  arch="${DEVICE_ARCH:-$(uname -m)}"
+  case "$arch" in arm64) arch=aarch64 ;; esac
+  echo "[runtime] Firmware=${CFW_NAME:-unknown} Arch=$arch GLIBC=${CFW_GLIBC:-unknown}"
+  if [ "$HAS_PM" = 1 ] && [ -f "$controlfolder/runtimes/love_11.5/love.txt" ]; then
+    runtime_dir="$controlfolder/runtimes/love_11.5"
+    pm_paths="${LD_LIBRARY_PATH:-}"
+    unset LOVE_BINARY LOVE_RUN LOVE_GPTK
+    # PortMaster sets the executable and runtime location; its documented
+    # LOVE_RUN is env LD_LIBRARY_PATH=runtime:existing executable.
+    source "$runtime_dir/love.txt" || return 1
+    r36s_add_libpath "$runtime_dir/libs.$arch"
+    r36s_add_libpath "$GAMEDIR/libs.$arch"
+    r36s_add_existing_paths "$pm_paths"
+    r36s_add_existing_paths "${LD_LIBRARY_PATH:-}"
+    r36s_add_libpath "$controlfolder/libs.$arch"
+    r36s_add_libpath "$controlfolder/libs/$arch"
+    r36s_add_libpath "$controlfolder/libs"
+    [ "$arch" = aarch64 ] && probe_kind=primary
+    if r36s_probe_love "${LOVE_BINARY:-}" "$R36S_LIBPATH" "$probe_kind"; then
+      R36S_LOVE_BINARY="$LOVE_BINARY"
+      return 0
+    fi
+    # Private fallback is restricted to the reported firmware/architecture.
+    # Do not shadow a functioning PortMaster runtime on other firmware.
+    case "$CFW_NAME:$arch" in
+      AmberELEC:aarch64|AmberElec:aarch64|amberelec:aarch64)
+        if r36s_check_compat "$GAMEDIR/runtime-compat/aarch64"; then
+          r36s_add_libpath "$GAMEDIR/runtime-compat/aarch64"
+        else
+          echo "[runtime] Private codec bundle missing or invalid"
+        fi
+        if [[ ":$R36S_LIBPATH:" == *":$GAMEDIR/runtime-compat/aarch64:"* ]] && r36s_probe_love "${LOVE_BINARY:-}" "$R36S_LIBPATH"; then
+          R36S_LOVE_BINARY="$LOVE_BINARY"
+          echo "[runtime] Using private AmberELEC compatibility libraries"
+          return 0
+        fi ;;
+    esac
+  fi
+  # A firmware-provided LÖVE is a safe fallback only if it is 11.5 and starts.
+  system_love=$(command -v love 2>/dev/null) || system_love=""
+  R36S_LIBPATH=""
+  r36s_add_existing_paths "$BR_LD_ORIG"
+  if [ -n "$system_love" ] && r36s_probe_love "$system_love" "$R36S_LIBPATH"; then
+    R36S_LOVE_BINARY="$system_love"
+    LOVE_GPTK=$(basename "$system_love")
+    echo "[runtime] Using firmware LÖVE 11.5"
+    return 0
+  fi
+  echo "[runtime] No working LÖVE 11.5. Update PortMaster or install the validated private package."
+  return 1
+}
+r36s_privileged() {
+  if [ "$(id -u)" = 0 ]; then "$@"
+  elif command -v sudo >/dev/null 2>&1; then sudo -n "$@"
+  else "$@"; fi
+}
+# END R36S runtime compatibility
+
+# AmberELEC: do not race its in-memory game metadata. Prepare local artwork,
+# then repair the active gamelist once the frontend has saved and stopped.
+AMBER_COVER_PENDING=0
+AMBER_COVER_HELPER="$GAMEDIR/bin/es_cover_amberelec.py"
+case "${CFW_NAME:-}" in
+  AmberELEC|AmberElec|amberelec)
+    if command -v python3 >/dev/null 2>&1 && [ -f "$AMBER_COVER_HELPER" ]; then
+      python3 "$AMBER_COVER_HELPER" prepare "$PORTSD" "$GAMEDIR"
+      AMBER_COVER_RC=$?
+      export R36SBR_AMBER_COVER_MANAGED=1
+      [ "$AMBER_COVER_RC" = 10 ] && AMBER_COVER_PENDING=1
+    fi ;;
+esac
+
 
 # Dados do app (cache do catalogo, capas, registro de instalados)
 export XDG_DATA_HOME="$CONFDIR"
@@ -156,6 +286,15 @@ wait_display_free() {
   done
   sleep 1
 }
+# OpenAL fallback only for sessions with neither a PipeWire nor PulseAudio socket.
+# Keep firmware or user-provided driver choices and never modify system services.
+if [ -z "${ALSOFT_DRIVERS:-}" ] && [ -d /dev/snd ]; then
+  audio_runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+  if [ ! -S "$audio_runtime/pipewire-0" ] && [ ! -S "$audio_runtime/pulse/native" ] && [ -z "${PULSE_SERVER:-}" ]; then
+    export ALSOFT_DRIVERS="alsa,pulse,"
+    echo "[launcher] Audio fallback: ALSA preferred (no session audio socket)"
+  fi
+fi
 while true; do
 
   # versao recem-instalada: esta abertura precisa ser confirmada pelo app
@@ -164,28 +303,26 @@ while true; do
     sync
   fi
 
-  if [ "$HAS_PM" = "1" ] && [ -f "$controlfolder/runtimes/love_11.5/love.txt" ]; then
-    export LD_LIBRARY_PATH="$GAMEDIR/libs.${DEVICE_ARCH}:$LD_LIBRARY_PATH"
-    export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
-    source "$controlfolder/runtimes/love_11.5/love.txt"
-
-    $GPTOKEYB "$LOVE_GPTK" &
-    pm_platform_helper "$LOVE_BINARY"
-    $LOVE_RUN "$GAMEDIR/game.love"
+  if r36s_select_love; then
+    (
+      export LD_LIBRARY_PATH="$R36S_LIBPATH"
+      if [ -n "${sdl_controllerconfig:-}" ]; then export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"; fi
+      if [ "$HAS_PM" = 1 ] && declare -F pm_platform_helper >/dev/null; then
+        pm_platform_helper "$R36S_LOVE_BINARY"
+      fi
+      # Only start the mapper after the dependency probe; clean up our own PID.
+      mapper_pid=""
+      if [ "$HAS_PM" = 1 ] && [ -n "${GPTOKEYB:-}" ] && [ -n "${LOVE_GPTK:-}" ]; then
+        $GPTOKEYB "$LOVE_GPTK" &
+        mapper_pid=$!
+      fi
+      trap 'if [ -n "$mapper_pid" ]; then kill "$mapper_pid" 2>/dev/null || :; wait "$mapper_pid" 2>/dev/null || :; fi' EXIT
+      "$R36S_LOVE_BINARY" "$GAMEDIR/game.love"
+    )
     LOVE_RC=$?
-    [ "$HAS_PM" = "1" ] && pm_finish
-  elif command -v love >/dev/null 2>&1; then
-    echo "[launcher] Runtime love_11.5 do PortMaster nao encontrado; usando 'love' do sistema."
-    love "$GAMEDIR/game.love"
-    LOVE_RC=$?
+    if [ "$HAS_PM" = 1 ] && declare -F pm_finish >/dev/null; then pm_finish; fi
   else
-    echo "[launcher] ERRO: runtime LOVE 11.5 nao encontrado."
-    echo "[launcher] Abra o PortMaster e instale qualquer port que use LOVE (ex.: o KMP) para baixar o runtime love_11.5."
-    if [ -w /dev/tty1 ]; then
-      printf "\033c\n\n  R36S ROM STORE\n\n  Runtime LOVE 11.5 nao encontrado.\n  Instale-o pelo PortMaster e tente novamente.\n" > /dev/tty1
-      sleep 6
-    fi
-    exit 1
+    LOVE_RC=127
   fi
 
 
@@ -306,6 +443,21 @@ while true; do
   export R36SBR_RETURN="$TOOL_REQ"
 done
 
+# AmberELEC uses emustation.service, not emulationstation.service.
+# Only repair on successful normal exit, never during a power/theme request.
+# The transient unit survives the frontend stopping its own child launcher.
+if [ "$AMBER_COVER_PENDING" = 1 ] && [ "${LAST_LOVE_RC:-1}" = 0 ] \
+    && [ "$R36HUBOS" != 1 ] && [ ! -f "$CONFDIR/.power" ] && [ ! -f "$CONFDIR/.es_theme" ]; then
+  if command -v systemd-run >/dev/null 2>&1 && systemctl is-active --quiet emustation.service \
+      && r36s_privileged systemd-run --no-block --collect --unit="r36s-rom-cover-$" \
+          "$(command -v python3)" "$AMBER_COVER_HELPER" repair "$PORTSD" "$GAMEDIR"; then
+    echo "[es-cover] One-time frontend reload scheduled for metadata repair"
+    rm -f "$CONFDIR/.restart_es"
+  else
+    echo "[es-cover] Could not start detached repair; no frontend stopped"
+  fi
+fi
+
 # R36 Hub OS: nao ha EmulationStation para reiniciar (a interface e o proprio hub)
 if [ "$R36HUBOS" = "1" ]; then rm -f "$CONFDIR/.restart_es" "$CONFDIR/.es_theme"; fi
 
@@ -337,16 +489,16 @@ if [ -f "$CONFDIR/.restart_es" ] && [ ! -f "$CONFDIR/.power" ]; then
     [ -f "$ESCFG" ] || ESCFG="/home/ark/.emulationstation/es_settings.cfg"
     APPLY="$GAMEDIR/bin/es_theme_apply.sh"
     if command -v systemd-run >/dev/null 2>&1 && [ -f "$APPLY" ] \
-        && sudo -n systemd-run --no-block --collect --unit="r36sbr-es-theme-$$" \
+        && r36s_privileged systemd-run --no-block --collect --unit="r36sbr-es-theme-$$" \
              /bin/bash "$APPLY" "$THEME_REQ" "$ESCFG" "$CONFDIR" >/dev/null 2>&1; then
       echo "[launcher] Tema sendo aplicado fora do EmulationStation (systemd-run)"
     else
       # sem systemd-run/sudo: so reinicia, sem trocar o tema (nada fica parado)
       echo "[launcher] systemd-run indisponivel: tema NAO aplicado; reiniciando o EmulationStation"
-      ( sleep 1; sudo systemctl restart emulationstation 2>/dev/null || systemctl restart emulationstation ) &
+      ( sleep 1; r36s_privileged systemctl restart emulationstation ) &
     fi
   else
-    ( sleep 1; sudo systemctl restart emulationstation 2>/dev/null || systemctl restart emulationstation ) &
+    ( sleep 1; r36s_privileged systemctl restart emulationstation ) &
   fi
 fi
 
@@ -360,10 +512,8 @@ if [ -f "$CONFDIR/.power" ]; then
       echo "[launcher] Pedido do app: $POWER_REQ"
       sync
       sleep 1
-      sudo -n systemctl "$POWER_REQ" 2>/dev/null \
-        || sudo -n "$POWER_REQ" 2>/dev/null \
-        || systemctl "$POWER_REQ" 2>/dev/null \
-        || "$POWER_REQ"
+      r36s_privileged systemctl "$POWER_REQ" 2>/dev/null \
+        || r36s_privileged "$POWER_REQ"
       ;;
   esac
 fi

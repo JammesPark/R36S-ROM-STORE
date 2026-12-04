@@ -169,7 +169,10 @@ function M.detect(force)
   local prev = U.read_file(love.filesystem.getSaveDirectory() .. "/compat_env.txt")
   e.changed = prev ~= nil and U.trim(prev) ~= e.fingerprint
   e.prev_fingerprint = prev and U.trim(prev) or nil
-  U.write_file(love.filesystem.getSaveDirectory() .. "/compat_env.txt", e.fingerprint .. "\n")
+  -- The fingerprint is already in memory; avoid rewriting the SD when unchanged.
+  if prev ~= e.fingerprint.."\n" then
+    U.write_file(love.filesystem.getSaveDirectory() .. "/compat_env.txt", e.fingerprint .. "\n")
+  end
   M.env = e
   M.cache = {}
   return e

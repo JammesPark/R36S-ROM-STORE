@@ -283,6 +283,13 @@ function X.catalog_category()
           { id = "grid", label = L("Grade de capas (Jedi)") },
           { id = "showcase", label = L("Vitrine vertical (Pastel)") },
         }, "grid"),
+      pref_choice(L("Visualização de ROMs (Voltage)"),
+        L("L2/R2 alternam entre Lista, Grade Jedi e Vitrine Pastel. A escolha fica salva por tema."),
+        "rom_view_voltage", {
+          { id = "list", label = L("Lista") },
+          { id = "grid", label = L("Grade de capas (Jedi)") },
+          { id = "showcase", label = L("Vitrine vertical (Pastel)") },
+        }, "grid"),
       pref_choice(L("Ordenação das listas"), L("Ordem dos jogos nas listas de ROMs. A pesquisa continua por nome."),
         "list_sort", X.SORTS, "catalog", function() App.on_catalog_changed() end),
       pref_choice(L("Ordenar favoritos"), L("Ordem da lista de Favoritos."), "fav_sort", FAV_SORTS, "catalog"),

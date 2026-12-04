@@ -113,23 +113,27 @@ local function pm_dirs()
 end
 
 --- estado rapido, sem internet (tela principal)
-function M.quick_status()
+function M.quick_status(tools_checked,tools_path)
   local dirs = pm_dirs()
-  local td = M.tools_dir()
+  local td
+  if tools_checked then td=tools_path else td=M.tools_dir() end
   if td then dirs[#dirs + 1] = td .. "/PortMaster" end
-  local best, bs = nil, -1
-  local seen = {}
-  for _, d in ipairs(dirs) do
-    if d ~= "/PortMaster" and not seen[d] then
-      seen[d] = true
-      local out = U.capture("cd " .. U.shq(d) .. " 2>/dev/null && ls -A | head -n 1; "
-        .. "for f in control.txt pugwash version harbourmaster; do [ -f " .. U.shq(d) .. "/$f ] && echo \"F:$f\"; done") or ""
-      if out ~= "" then
-        local s = 0
-        for f in out:gmatch("F:(%S+)") do s = s + ((f == "control.txt" or f == "pugwash") and 2 or 1) end
-        if s > bs then best, bs = d, s end
-      end
+  local candidates,args,seen={},{},{}
+  for _,d in ipairs(dirs) do
+    if d~="/PortMaster" and not seen[d] then
+      seen[d]=true
+      candidates[#candidates+1]=d
+      args[#args+1]=U.shq(d)
     end
+  end
+  local best,bs=nil,-1
+  if #args>0 then
+    -- Match the old score and first-match rule; skip empty directories,
+    -- including non-existent paths. No subprocess per candidate.
+    local out=U.capture("i=0; best=0; score=-1; for d in "..table.concat(args," ")..
+      [[; do i=$((i+1)); [ -d "$d" ] || continue; s=0; for f in control.txt pugwash version harbourmaster; do if [ -f "$d/$f" ]; then case "$f" in control.txt|pugwash) s=$((s+2));; *) s=$((s+1));; esac; fi; done; if [ "$s" -eq 0 ]; then [ -n "$(ls -A "$d" 2>/dev/null | head -n 1)" ] || continue; fi; if [ "$s" -gt "$score" ]; then score=$s; best=$i; fi; done; printf '%s %s\n' "$best" "$score"]]) or ""
+    local i,score=out:match("^(%d+)%s+(-?%d+)")
+    best,bs=candidates[tonumber(i) or 0],tonumber(score) or -1
   end
   if not best then return { state = "missing" } end
   local ver = U.trim((U.read_file(best .. "/version") or ""):match("^[^\n]*") or "")
@@ -410,18 +414,17 @@ function M.clear() if M.job and M.job.finished then M.job = nil end end
 -- So informa "restaurado" se o md5 de cada arquivo voltou ao original.
 function M.recover()
   sh_rm(C.TMP_DIR .. "/pm_job")
-  local q = M.quick_status()
+  local td = M.tools_dir()
+  local q = M.quick_status(true,td)
   local bases = {}
   if q.dir then bases[#bases + 1] = q.dir:match("^(.*)/[^/]+$") end
-  local td = M.tools_dir()
   if td then bases[#bases + 1] = td end
   local seen = {}
   for _, b in ipairs(bases) do
     if b and not seen[b] then
       seen[b] = true
       -- pasta de extracao temporaria que sobrou
-      sh_rm(b .. "/.r36sbr_pm_staging")
-      sh_rm(b .. "/.porthub_pm_staging")
+      os.execute("rm -rf "..U.shq(b.."/.r36sbr_pm_staging").." "..U.shq(b.."/.porthub_pm_staging").." 2>/dev/null")
       local jd = b .. "/.r36sbr_pm"
       local legacy_jd = b .. "/.porthub_pm"
       if not U.exists(jd .. "/state") and U.exists(legacy_jd .. "/state") then jd = legacy_jd end

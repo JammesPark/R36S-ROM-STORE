@@ -36,7 +36,7 @@
 </p>
 
 
-**Status:** versão 0.7.9-beta — versão oficial BETA.
+**Status:** versão 0.7.10-beta — versão oficial BETA.
 
 ---
 
@@ -44,7 +44,7 @@
 
 O **R36S ROM STORE** é um aplicativo independente para consoles portáteis R36S e R36H. Desenvolvido em Lua e LÖVE 11.5, permite organizar jogos, baixar e instalar ROMs em SD1 ou SD2, gerenciar BIOS, temas e utilizar ferramentas do sistema diretamente com os controles físicos do console.
 
-A interface tem resolução lógica de 640×480, dois temas integrados (Matrix padrão e Pulse opcional) e quatro idiomas selecionáveis. O aplicativo tem origem no R36S PORT HUB, de Lag do Lira, e preserva a autoria de ferramentas e temas herdados. Não é uma loja oficial, afiliada ou mantida pelo projeto-base.
+A interface tem resolução lógica de 640×480, três temas integrados (Matrix padrão, Pulse e Voltage) e quatro idiomas selecionáveis. O aplicativo tem origem no R36S PORT HUB, de Lag do Lira, e preserva a autoria de ferramentas e temas herdados. Não é uma loja oficial, afiliada ou mantida pelo projeto-base.
 
 ---
 
@@ -63,8 +63,8 @@ A compatibilidade varia conforme modelo, firmware e tela. Faça backup dos cart�
 | Pacote | Download |
 |---|---|
 | 📄 Instalador automático (.sh) — última versão oficial com OTA | [Baixar SH](https://raw.githubusercontent.com/JammesPark/R36S-ROM-STORE/main/INSTALAR_R36S_ROM_STORE.sh) |
-| 📦 Instalação completa 0.7.9-beta (com OTA) | [Baixar ZIP](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.9-beta/R36S_ROM_STORE_0.7.9-beta.zip) |
-| 🔄 Atualização manual 0.7.9-beta | [Baixar UPDATE.zip](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.9-beta/R36S_ROM_STORE_0.7.9-beta_UPDATE.zip) |
+| 📦 Instalação completa 0.7.10-beta (com OTA) | [Baixar ZIP](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.10-beta/R36S_ROM_STORE_0.7.10-beta.zip) |
+| 🔄 Atualização manual 0.7.10-beta | [Baixar UPDATE.zip](https://github.com/JammesPark/R36S-ROM-STORE/releases/download/store-v0.7.10-beta/R36S_ROM_STORE_0.7.10-beta_UPDATE.zip) |
 | 🗂️ Versões anteriores | [Histórico oficial](https://github.com/JammesPark/R36S-ROM-STORE/releases) |
 
 O SH consulta o canal oficial ativo e baixa o ZIP completo com verificação de integridade. Para migrar de 0.7.0-beta ou anterior, use o SH ou ZIP completo: a pasta agora é `r36sromstore/`. O UPDATE.zip contém apenas a pasta da aplicação, para instalações existentes da nova estrutura. Faça backup e mescle as pastas sem apagar os dados. O canal OTA legado permanece na 0.7.0-beta.
@@ -82,7 +82,7 @@ O instalador SH do novo canal passou em testes automatizados; a execução físi
 
 As imagens são capturas da interface real do aplicativo em LÖVE, 640×480, geradas em ambiente isolado. A exibição das prévias foi aprovada no console. Os números de jogos, espaço e hardware mostrados nas capturas não representam um console físico.
 
-Ambos são integrados à loja, com cores personalizáveis de forma independente e modos Lista, Grade e Vitrine. São adaptações de temas originais de Lag do Lira.
+Matrix e Pulse são adaptações de temas originais de Lag do Lira. O Voltage Edition também está integrado, com dez paletas independentes por tema e modos Lista, Grade e Vitrine.
 
 ---
 
@@ -95,7 +95,7 @@ Ambos são integrados à loja, com cores personalizáveis de forma independente 
 | 📦 | **Instalados** | Gerenciamento das ROMs instaladas pela loja. |
 | ⭐ | **Favoritos** | Marcar e desmarcar jogos e consultar os itens favoritos. |
 | 💾 | **SD1/SD2** | Escolha do cartão de destino para instalação. |
-| 🖼️ | **Visualização** | Modos Lista, Grade e Vitrine em Pulse e Matrix. |
+| 🖼️ | **Visualização** | Modos Lista, Grade e Vitrine em Pulse, Matrix e Voltage. |
 | ⬇️ | **Downloads** | Fila, progresso, velocidade, histórico e operações em segundo plano. |
 | 🧩 | **BIOS do Sistema** | Área de verificação, download e instalação de BIOS, com gerenciamento de arquivos. |
 | 🎨 | **Temas Store** | Consulta e instalação de temas da interface do console. |

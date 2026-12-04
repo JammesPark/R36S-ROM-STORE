@@ -92,7 +92,7 @@ local function build()
 end
 
 -- nomes de botoes e siglas que nunca sao traduzidos
-local KEEP = { SELECT = true, START = true, A = true, B = true, X = true, Y = true,
+local KEEP = { ["Voltage Edition"] = true, ["VOLTAGE EDITION"] = true, SELECT = true, START = true, A = true, B = true, X = true, Y = true,
   L1 = true, R1 = true, L2 = true, R2 = true, L3 = true, R3 = true, OK = true, FN = true }
 
 --- traducao na hora de desenhar

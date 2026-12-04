@@ -20,10 +20,11 @@ local function sweep(dir,base)
   if not safe_dir(dir) then return end
   local prefix=dir.."/"..base
   if live_pid(prefix..".pid") or live_pid(prefix..".pid.owner") then return end
-  for _,suffix in ipairs(suffixes) do
-    local p=prefix..suffix
-    os.execute("find "..U.shq(p).." -maxdepth 0 -type f -mtime +2 -exec rm -f -- '{}' ';' 2>/dev/null")
-  end
+  -- One find invocation per group, retaining exact filenames, age and file
+  -- type filters; no recursive traversal or globs on user paths.
+  local paths={}
+  for _,suffix in ipairs(suffixes) do paths[#paths+1]=U.shq(prefix..suffix) end
+  os.execute("find "..table.concat(paths," ").." -maxdepth 0 -type f -mtime +2 -exec rm -f -- '{}' ';' 2>/dev/null")
 end
 function M.run(app_dir,save_dir)
   if not safe_dir(app_dir) then return false end

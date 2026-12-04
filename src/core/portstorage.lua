@@ -23,7 +23,7 @@ function S.roots(cached)
   local roots,seen,choices={}, {}, {}
   local osinfo=fsinfo("/")
   if not osinfo then return roots end
-  local candidates={"/roms","/storage/roms","/userdata/roms","/roms2","/storage/roms2","/run/archr/roms2","/mnt/mmc/ROMS","/mnt/sdcard/ROMS","/mnt/union/ROMS","/mnt/SDCARD/Roms","/storage/games-external/roms","/storage/games-internal/roms","/mnt/SDCARD/roms"}
+  local candidates={"/roms","/storage/roms","/userdata/roms","/roms2","/storage/roms2","/run/archr/roms2","/run/archr/card2","/mnt/mmc/ROMS","/mnt/sdcard/ROMS","/mnt/union/ROMS","/mnt/SDCARD/Roms","/storage/games-external/roms","/storage/games-internal/roms","/mnt/SDCARD/roms"}
   local cfgs={os.getenv("R36SBR_ES_SYSTEMS") or "", "/storage/.config/emulationstation/es_systems.cfg", "/storage/.emulationstation/es_systems.cfg", "/userdata/system/configs/emulationstation/es_systems.cfg", (os.getenv("HOME") or "/home/ark").."/.emulationstation/es_systems.cfg", "/etc/emulationstation/es_systems.cfg"}
   local preferred={}
   for _,cfg in ipairs(cfgs) do
@@ -49,7 +49,7 @@ function S.roots(cached)
     local info
     if not checked[v] then checked[v]=true;info=fsinfo(v) end
     if info and info.real~="" and info.real~="/" and info.device~=osinfo.device and info.mount~="/" then
-      local card=(v:match("roms2$") or info.real:match("roms2$") or v=="/mnt/sdcard/ROMS" or v:find("/games-external/",1,true)) and "sd2" or "sd1"
+      local card=(v:match("roms2$") or info.real:match("roms2$") or v=="/mnt/sdcard/ROMS" or v=="/run/archr/card2" or v:find("/games-external/",1,true) or info.real:find("/games-external/",1,true)) and "sd2" or "sd1"
       local duplicate=false
       for _,d in ipairs(choices) do if d.root==info.real then duplicate=true;break end end
       if not duplicate then choices[#choices+1]={root=info.real,card=card,device=info.device,free=info.free} end

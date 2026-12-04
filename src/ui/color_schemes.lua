@@ -8,6 +8,8 @@ M.LIST={
  {id="purple",label="Roxo",accent="#C4A7FF",accent2="#E9A8FF",bg0="#100B1D",bg1="#211635",bg2="#33244B",bg3="#463260",line="#5B4780"},
  {id="orange",label="Laranja",accent="#FDBA74",accent2="#FDE68A",bg0="#170F08",bg1="#2B1F13",bg2="#43301C",bg3="#594123",line="#745631"},
  {id="pink",label="Rosa",accent="#F472B6",accent2="#F0ABFC",bg0="#180C19",bg1="#2B172D",bg2="#40223F",bg3="#562D51",line="#74436D"},
+ {id="yellow",label="Amarelo",accent="#EAFF3C",accent2="#F5F6BC",bg0="#15190C",bg1="#272C16",bg2="#343C1C",bg3="#414A21",line="#5E6B36"},
+ {id="mono",label="Monocromático",accent="#F3F4F6",accent2="#BFC5CC",bg0="#111317",bg1="#202329",bg2="#292D35",bg3="#363B44",line="#545A65"},
  {id="cyan",label="Ciano",accent="#67E8F9",accent2="#99F6E4",bg0="#07151A",bg1="#102730",bg2="#1A3841",bg3="#254D54",line="#35646B"},
 }
 local function find(id)

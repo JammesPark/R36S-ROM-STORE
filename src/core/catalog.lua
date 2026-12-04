@@ -8,6 +8,10 @@ local U = require("lib.util")
 local C = require("config")
 local Cats = require("core.categories")
 local Presentation = require("core.catalog_presentation")
+local Region = require("core.rom_region")
+local LANGS = {{"en","description_en","short_en"},{"es","description_es","short_es"},{"ru","description_ru","short_ru"}}
+local DOWNLOAD_KEYS = {"download_url","downloadUrl","url","download","rip_url"}
+local COVER_KEYS = {"cover","cover_url","capa","image"}
 
 local Catalog = {
   ports = {},          -- lista normalizada
@@ -44,6 +48,7 @@ local DEFAULT_CAT_NAMES = {
   indie = "Indie", classicos = L("Clássicos"), ferramentas = L("Ferramentas"), outros = L("Outros"),
 }
 
+local function whitespace(c) return c==32 or (c>=9 and c<=13) end
 local function str(v)
   if v == nil then return "" end
   if type(v) == "number" then
@@ -51,7 +56,11 @@ local function str(v)
     return tostring(v)
   end
   if type(v) ~= "string" then return "" end
-  return U.safe_utf8(U.trim(v))
+  if v=="" then return "" end
+  -- Avoid two full pattern scans for already trimmed catalog strings.
+  local a,b=v:byte(1),v:byte(-1)
+  if whitespace(a) or whitespace(b) or (a>=128 and v:sub(1,1):match("%s")) or (b>=128 and v:sub(-1):match("%s")) then v=U.trim(v) end
+  return U.safe_utf8(v)
 end
 
 --- Gera a URL a partir dos campos do catalogo (link completo ou caminho local)
@@ -59,35 +68,42 @@ local function build_url(t, direct_keys)
   for _, k in ipairs(direct_keys) do
     local v = str(t[k])
     if v ~= "" then
-      if v:match("^https?://") then return (v:gsub(" ", "%%20")) end
+      if v:find(" ",1,true) and v:match("^https?://") then return (v:gsub(" ", "%%20")) end
       return v -- caminho local relativo (capas)
     end
   end
   return ""
 end
 
-local function normalize_port(raw, idx, cat_names)
+local function normalize_port(raw, idx, cat_names, ctx)
+  local str = ctx.str
+  local slug = ctx.slug
   if type(raw) ~= "table" then return nil, L("item ") .. idx .. L(" nao e objeto") end
   local p = {}
   p.name = str(raw.name or raw.nome or raw.title)
   if p.name == "" then return nil, L("item ") .. idx .. L(" sem nome") end
   -- Manter titulo original para associar capas; selo visual e tratado na UI.
   p.original_name = str(raw.original_name)
-  p.region_tag = require("core.rom_region").detect({region_tag=str(raw.region_tag),region=str(raw.region),regiao=str(raw.regiao),name=p.name,original_name=p.original_name,filename=str(raw.filename),download_url=str(raw.download_url or raw.url)}) or ""
+  p.region_tag = Region.token(str(raw.region_tag)) or Region.token(str(raw.region)) or Region.token(str(raw.regiao))
+    or Region.metadata(p.original_name) or Region.metadata(p.name) or Region.metadata(str(raw.filename))
+    or Region.url_metadata(str(raw.download_url or raw.url)) or ""
   p.id = str(raw.id or raw.identificador)
   if p.id == "" then p.id = U.slug(p.name) end
-  p.slug = U.slug(p.id)
+  -- Canonical ASCII IDs need only the same 64-byte truncation as U.slug.
+  p.slug = p.id:match("^[a-z0-9_%.%-]+$") and p.id:sub(1,64) or U.slug(p.id)
   p.description = str(raw.description or raw.descricao or raw.desc)
   p.short = str(raw.short or raw.resumo)
-  if p.short == "" then
+  if p.short == "" and p.description ~= "" then
     p.short = p.description:match("^([^\n]+)") or ""
   end
   -- textos opcionais em outros idiomas (description_en, description_es, short_ru...)
   p.i18n = {}
-  for _, lang in ipairs({ "en", "es", "ru" }) do
-    local d, sh = str(raw["description_" .. lang]), str(raw["short_" .. lang])
-    if d ~= "" or sh ~= "" then
-      p.i18n[lang] = { description = d, short = sh ~= "" and sh or (d:match("^([^\n]+)") or "") }
+  for _,lang in ipairs(LANGS) do
+    if raw[lang[2]]~=nil or raw[lang[3]]~=nil then
+      local d,sh=str(raw[lang[2]]),str(raw[lang[3]])
+      if d~="" or sh~="" then
+        p.i18n[lang[1]]={description=d,short=sh~="" and sh or (d:match("^([^\n]+)") or "")}
+      end
     end
   end
   p.version = str(raw.version or raw.versao)
@@ -112,31 +128,39 @@ local function normalize_port(raw, idx, cat_names)
   local cat = str(raw.category or raw.categoria or raw.genre)
   if cat == "" then cat = "outros" end
   local test_from_cat
-  p.category_id, test_from_cat = Cats.resolve(cat)
+  local resolved=ctx.categories[cat]
+  if not resolved then
+    local id,kind=Cats.resolve(cat)
+    resolved={id,kind}
+    if ctx.category_count<256 then ctx.categories[cat]=resolved;ctx.category_count=ctx.category_count+1 end
+  end
+  p.category_id,test_from_cat=resolved[1],resolved[2]
   if p.category_id == "testes_de_controles" then
     -- os tres testes continuam separados: tipo proprio dentro da categoria unica
     p.test_type = Cats.test_type(str(raw.test_type or raw.tipo_teste or raw.subtype), test_from_cat)
   end
   local official = Cats.BY_ID[p.category_id]
   p.category = official and official.name or cat_names[p.category_id] or DEFAULT_CAT_NAMES[p.category_id] or cat
-  p.section = Cats.section_of(str(raw.section or raw.area or raw.type or raw.tipo), p.category_id)
+  local section=str(raw.section or raw.area or raw.type or raw.tipo)
+  p.section = section=="games" and "games" or Cats.section_of(section,p.category_id)
   -- Em ROMs as categorias sao SISTEMAS, nao generos (acao, RPG etc.).
   -- Usa o id publicado pelo catalogo. No caso de formato antigo, aceita
   -- identificacao por plataforma, preservando os filtros de ferramentas.
   if p.section == "games" then
     local sys = str(raw.system_id or raw.system or raw.sistema or raw.platform or raw.plataforma)
-    local raw_id = U.slug(str(raw.system_id or raw.system or raw.sistema or raw.category or raw.categoria or sys))
+    local raw_sys=raw.system_id or raw.system or raw.sistema
+    local raw_id=slug(raw_sys and sys or str(raw.category or raw.categoria or sys))
     local chosen = cat_names[raw_id] and raw_id or nil
     if not chosen and sys ~= "" then
-      local slug = U.slug(sys)
-      if cat_names[slug] then chosen = slug end
+      local system_slug = slug(sys)
+      if cat_names[system_slug] then chosen = system_slug end
       if not chosen then
         for id, name in pairs(cat_names) do
-          if U.slug(name) == slug then chosen = id; break end
+          if slug(name) == system_slug then chosen = id; break end
         end
       end
     end
-    p.category_id = chosen or (sys ~= "" and U.slug(sys) or raw_id)
+    p.category_id = chosen or (sys ~= "" and slug(sys) or raw_id)
     p.category = cat_names[p.category_id] or (sys ~= "" and sys or cat)
   end
 
@@ -146,7 +170,7 @@ local function normalize_port(raw, idx, cat_names)
   -- se o tamanho veio como texto aproximado ("150 MB"), nao usar para verificacao exata
   p.size_exact = type(raw.size_bytes or raw.sizeBytes or raw.size) == "number"
 
-  p.download_url = build_url(raw, { "download_url", "downloadUrl", "url", "download", "rip_url" })
+  p.download_url = build_url(raw, DOWNLOAD_KEYS)
   if p.section == "games" then
     local clean = Presentation.title(p.name, p.download_url)
     if clean ~= p.name then
@@ -158,7 +182,7 @@ local function normalize_port(raw, idx, cat_names)
   p.platform = str(raw.platform or raw.plataforma)
   p.origin = str(raw.source or raw.origem)
   p.file_type = str(raw.file_type or raw.formato):upper()
-  p.cover = build_url(raw, { "cover", "cover_url", "capa", "image" })
+  p.cover = build_url(raw, COVER_KEYS)
   p.sha256 = str(raw.sha256):lower()
   p.md5 = str(raw.md5):lower()
 
@@ -175,6 +199,7 @@ local function normalize_port(raw, idx, cat_names)
 end
 
 --- Interpreta o texto JSON. Devolve (dados normalizados) ou (nil, erro)
+local checkpoint=require("core.frame_jobs").checkpoint
 function Catalog.parse(text)
   -- Aceita tabela previamente decodificada pelo leitor ZLIB para evitar
   -- deserializar duas vezes 15 mil registros num console ARM.
@@ -216,8 +241,27 @@ function Catalog.parse(text)
       end
     end
   end
+  -- Bounded, parse-local memoization of pure string transformations.
+  -- Never cache normalized records or skip record/URL validation.
+  local function memo(fn,limit)
+    local cache,n={},0
+    return function(v)
+      if v==nil or v=="" then
+        if fn==str then return "" end
+        return fn(v)
+      end
+      if type(v)~="string" or #v>128 then return fn(v) end
+      local hit=cache[v]
+      if hit~=nil then return hit end
+      local result=fn(v)
+      if n<limit then cache[v]=result;n=n+1 end
+      return result
+    end
+  end
+  local ctx={str=memo(str,2048),slug=memo(U.slug,256),categories={},category_count=0}
   for i, raw in ipairs(list) do
-    local p, perr = normalize_port(raw, i, cat_names)
+    checkpoint(i)
+    local p, perr = normalize_port(raw, i, cat_names, ctx)
     if not p then
       res.warnings[#res.warnings + 1] = perr
     elseif res.by_id[p.id] then
@@ -231,7 +275,8 @@ function Catalog.parse(text)
   -- Sistemas em ordem alfabetica pelo nome exibido, inclusive vazios.
   -- As categorias de ferramentas continuam como no projeto original.
   local counts = {}
-  for _, p in ipairs(res.ports) do
+  for i, p in ipairs(res.ports) do
+    checkpoint(i)
     local k = p.section .. "|" .. p.category_id
     counts[k] = (counts[k] or 0) + 1
   end
@@ -245,7 +290,8 @@ function Catalog.parse(text)
   end
   -- Sistemas adicionais: jogos com plataforma ausente do indice.
   local extra = {}
-  for _, p in ipairs(res.ports) do
+  for i, p in ipairs(res.ports) do
+    checkpoint(i)
     if p.section == "games" then
       local k = "games|" .. p.category_id
       if not seen[k] then
@@ -265,7 +311,8 @@ function Catalog.parse(text)
     end
   end
   local tool_extra = {}
-  for _, p in ipairs(res.ports) do
+  for i, p in ipairs(res.ports) do
+    checkpoint(i)
     if p.section == "tools" then
       local k = "tools|" .. p.category_id
       if not seen[k] then
@@ -295,15 +342,16 @@ function Catalog.relocalize()
 end
 
 local function apply(res, source)
-  Catalog.ports = res.ports
-  Catalog.by_id = res.by_id
-  Catalog.by_section, Catalog.by_category = {}, {}
-  for _,p in ipairs(res.ports) do
+  local by_section,by_category={}, {}
+  for i,p in ipairs(res.ports) do
+    checkpoint(i)
     local sec=p.section
     local key=sec.."|"..p.category_id
-    local s=Catalog.by_section[sec] or {}; Catalog.by_section[sec]=s; s[#s+1]=p
-    local c=Catalog.by_category[key] or {}; Catalog.by_category[key]=c; c[#c+1]=p
+    local s=by_section[sec] or {}; by_section[sec]=s; s[#s+1]=p
+    local c=by_category[key] or {}; by_category[key]=c; c[#c+1]=p
   end
+  Catalog.ports,Catalog.by_id=res.ports,res.by_id
+  Catalog.by_section,Catalog.by_category=by_section,by_category
   Catalog.categories = res.categories
   Catalog.rom_total=#(Catalog.by_section.games or {})
   Catalog.system_total=0
@@ -340,9 +388,13 @@ function Catalog.totals() return Catalog.rom_total or 0,Catalog.system_total or 
 function Catalog.load_local()
   Catalog.remote_url = Catalog.get_remote_url()
   local own = require("core.own_source")
+  local stamp = love.timer and love.timer.getTime
+  local started = stamp and stamp()
   local payload, origin_or_err, bytes = own.read()
+  if stamp then U.log("boot catalog: read+decode+validate",string.format("%.0f ms",(stamp()-started)*1000)); started=stamp() end
   if payload then
     local res, err = Catalog.parse(payload)
+    if stamp then U.log("boot catalog: normalize",string.format("%.0f ms",(stamp()-started)*1000)); started=stamp() end
     if res and #res.ports == #payload.ports then
       -- Aprova a copia apenas depois de validar e normalizar 100% dos itens.
       if origin_or_err == "own-local" then
@@ -356,7 +408,9 @@ function Catalog.load_local()
       elseif origin_or_err == "own-embedded" then
         if own.restore(bytes) then own.remember(bytes) end
       end
+      if stamp then U.log("boot catalog: backup",string.format("%.0f ms",(stamp()-started)*1000)); started=stamp() end
       apply(res, origin_or_err)
+      if stamp then U.log("boot catalog: index",string.format("%.0f ms",(stamp()-started)*1000)) end
       Catalog.remote_state, Catalog.remote_error = "ok", ""
       return true
     end
@@ -421,16 +475,17 @@ function Catalog.refresh_remote(cb)
     local url=urls[i]
     Catalog.remote_url,Catalog.remote_state,Catalog.remote_error=url,"loading",""
     local function finished(ok,path,reason)
-      local success,applied,msg,changed=pcall(Catalog.on_remote,ok,path,reason)
-      if not success then
-        os.remove(out)
-        applied,msg,changed=false,tostring(applied),false
-      end
-      if applied then if cb then cb(applied,msg,changed) end;return end
-      errors[#errors+1]=tostring(msg or reason or L("falha"))
-      if i<#urls then return attempt(i+1) end
-      Catalog.remote_state,Catalog.remote_error="failed",table.concat(errors," | ")
-      if cb then cb(false,Catalog.remote_error,false) end
+      require("core.frame_jobs").run(function() return Catalog.on_remote(ok,path,reason) end,function(success,applied,msg,changed)
+        if not success then
+          os.remove(out)
+          applied,msg,changed=false,tostring(applied),false
+        end
+        if applied then if cb then cb(applied,msg,changed) end;return end
+        errors[#errors+1]=tostring(msg or reason or L("falha"))
+        if i<#urls then return attempt(i+1) end
+        Catalog.remote_state,Catalog.remote_error="failed",table.concat(errors," | ")
+        if cb then cb(false,Catalog.remote_error,false) end
+      end)
     end
     local started,err=pcall(require("core.fetcher").get,"own_catalog",url,out,finished,true)
     if not started then finished(false,out,tostring(err)) end

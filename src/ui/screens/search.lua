@@ -55,11 +55,14 @@ function S:search(keep)
     local Profiles=require("core.rom_profiles")
     local visible={}
     for _, p in ipairs(source) do
-      local n = norm(p.name)
+      local n=p._search_name
+      if not n or p._search_source~=p.name then
+        n=norm(p.name);p._search_name=n;p._search_source=p.name
+      end
       local pos = n:find(q, 1, true)
       if pos and not self.installed_only and p.section=="games" and visible[p.category_id]==nil then visible[p.category_id]=Profiles.visible(p.category_id,self.profile) end
       if pos and (self.installed_only or p.section~="games" or visible[p.category_id]) and (not self.system or p.category_id==self.system) and (not self.section or p.section==self.section) then
-        res[#res + 1] = { p = p, rank = (pos == 1 or n:sub(pos - 1, pos - 1) == " ") and 0 or 1 }
+        res[#res + 1] = { p = p, name_key=p.name:lower(), rank = (pos == 1 or n:sub(pos - 1, pos - 1) == " ") and 0 or 1 }
       end
     end
     local order = { games = 1, tools = 2 }
@@ -67,7 +70,7 @@ function S:search(keep)
       local sa, sb = order[a.p.section] or 1, order[b.p.section] or 1
       if sa ~= sb then return sa < sb end
       if a.rank ~= b.rank then return a.rank < b.rank end
-      return a.p.name:lower() < b.p.name:lower()
+      return a.name_key < b.name_key
     end)
   end
   self.results = {}

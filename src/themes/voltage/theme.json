@@ -1,0 +1,46 @@
+{
+  "id": "voltage",
+  "name": "Voltage Edition",
+  "description": "Interface angular em grafite e amarelo elétrico, com painel de destaque e navegação por blocos.",
+  "version": "1.0.0",
+  "author": "R36S ROM STORE",
+  "preview": "preview.png",
+  "colors": {
+    "bg0": "#13171B",
+    "bg1": "#202728",
+    "bg2": "#262C2E",
+    "bg3": "#363E3A",
+    "line": "#424A43",
+    "text": "#ECECE4",
+    "dim": "#B9C3B7",
+    "faint": "#9DA89F",
+    "accent": "#EAFF3C",
+    "accent2": "#D4E689",
+    "yellow": "#FFD447",
+    "green": "#5ED68A",
+    "red": "#FF6578",
+    "orange": "#FFAC5A",
+    "black": "#000000",
+    "shadow": "#00000073"
+  },
+  "buttons": {
+    "a": "#EAFF3C",
+    "b": "#ECECE4",
+    "x": "#9CC9DF",
+    "y": "#B9D798",
+    "l1": "#B9C3B7",
+    "r1": "#B9C3B7",
+    "start": "#B9C3B7",
+    "select": "#B9C3B7",
+    "dpad": "#B9C3B7"
+  },
+  "style": {
+    "background": "voltage",
+    "layout": "voltage",
+    "round": 0,
+    "glow": "#EAFF3C",
+    "focus": "#EAFF3C",
+    "scanlines": false,
+    "list": "grid"
+  }
+}
