@@ -2,8 +2,6 @@
   <img src="port/r36sromstore/logo_hd.png" alt="R36S ROM STORE — logo oficial" width="340">
 </p>
 
-<h1 align="center">R36S ROM STORE</h1>
-
 <p align="center"><strong>Sua central de jogos retrô</strong><br>ROMs, BIOS, temas e ferramentas direto no console.</p>
 
 <p align="center">
