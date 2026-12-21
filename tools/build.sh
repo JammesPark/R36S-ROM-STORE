@@ -37,7 +37,8 @@ LOGO="$ROOT/port/r36sromstore/logo_hd.png"
 "${ART_PYTHON:-python3}" "$ROOT/tools/render_romstore_art.py" --logo "$LOGO" --out "$OUT/ports/r36sromstore"
 rm -f "$OUT/ports/r36sromstore/logo_hd.png"
 cp "$ROOT/port/R36S ROM STORE.sh" "$OUT/ports/"
-cp "$ROOT/README.md" "$ROOT/NOTICE.md" "$ROOT/LICENSE" "$OUT/ports/"
+mkdir -p "$OUT/ports/r36sromstore/docs"
+cp "$ROOT/README.md" "$ROOT/NOTICE.md" "$ROOT/LICENSE" "$OUT/ports/r36sromstore/docs/"
 rm -f "$OUT/ports/r36sromstore/game.love"
 if [ "${1:-}" = "--dev" ]; then
   ( cd "$ROOT/src" && zip -q -9 -n .ogg -r "$OUT/ports/r36sromstore/game.love" . )
@@ -53,6 +54,6 @@ VERSION=$(python3 "$ROOT/tools/version.py" get)
 python3 "$ROOT/tools/make_update.py" full "$OUT/ports"
 PACKAGE="$OUT/R36S_ROM_STORE_$VERSION.zip"
 rm -f "$PACKAGE"
-( cd "$OUT/ports" && zip -q -9 -r "$PACKAGE" "R36S ROM STORE.sh" r36sromstore README.md NOTICE.md LICENSE update_manifest.json )
+( cd "$OUT/ports" && zip -q -9 -r "$PACKAGE" "R36S ROM STORE.sh" r36sromstore update_manifest.json )
 unzip -tq "$PACKAGE"
 echo "Pacote: $PACKAGE"

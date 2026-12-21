@@ -17,6 +17,8 @@ with zipfile.ZipFile(sys.argv[1]) as z:
         data=z.read(name)
         assert len(data)==f["size"]
         assert hashlib.sha256(data).hexdigest()==f["sha256"]
+    assert {n.split("/")[0] for n in names} == {"R36S ROM STORE.sh","r36sromstore","update_manifest.json"}
+    assert {"r36sromstore/docs/"+d for d in ("LICENSE","README.md","NOTICE.md")} <= {f["path"] for f in manifest["files"]}
     assert "R36S ROM STORE.sh" in names
     assert not any(n.startswith("r36sromsstore/") for n in names)
     for n in names:
