@@ -12,12 +12,13 @@ local U = require("lib.util")
 local Installer = require("core.installer")
 
 local D = { list = {}, seq = 0, loaded = false, background = false }
+local Checkpoint=require("core.rom_checkpoint")
 local FILE = "downloads.json"
 local HISTORY_MAX = 30
 
 -- estados exibidos
 D.LABEL = {
-  waiting = L("Aguardando"), downloading = L("Baixando"), extracting = L("Extraindo"),
+  paused = L("Pausado"), waiting = L("Aguardando"), downloading = L("Baixando"), extracting = L("Extraindo"),
   installing = L("Instalando"), done = L("Concluído"), error = L("Erro"), cancelled = L("Cancelado"),
 }
 -- fase do instalador -> estado
@@ -55,7 +56,7 @@ local function save()
       -- sem dados sensiveis: so nome, data, resultado e numeros do download
       hist[#hist + 1] = { id = e.pid, name = e.name, section = e.section, state = e.state,
         error = e.error, date = e.date, size = e.dl_total, op = e.op, stages = stage_copy(e.stages),
-        avg = e.avg, elapsed = e.elapsed,
+        avg = e.avg, elapsed = e.elapsed, shield = e.shield,
         local_operation = e.local_operation or (e.opts and e.opts.local_file~=nil) or nil,
         catalog_source = e.catalog_source }
     end
@@ -66,6 +67,7 @@ end
 
 function D.load()
   D.loaded = true
+  Checkpoint.load(D)
   local ok, text = pcall(love.filesystem.read, FILE)
   if not (ok and text) then return end
   local d = json.decode(text)
@@ -75,7 +77,7 @@ function D.load()
       D.seq = D.seq + 1
       D.list[#D.list + 1] = { key = D.seq, pid = h.id, name = h.name, section = h.section or "games",
         state = h.state or "done", error = h.error, date = h.date, dl_total = h.size, from_history = true,
-        op = h.op, stages = stage_copy(h.stages), avg = h.avg, elapsed = h.elapsed,
+        op = h.op, stages = stage_copy(h.stages), avg = h.avg, elapsed = h.elapsed, shield = h.shield,
         local_operation = h.local_operation==true, catalog_source = h.catalog_source }
     end
   end
@@ -102,7 +104,7 @@ end
 --- entrada ativa ou aguardando para este port (evita duplicatas)
 function D.pending(pid)
   for _, e in ipairs(D.list) do
-    if e.pid == pid and (e.state == "waiting" or e.state == "downloading" or e.state == "extracting"
+    if e.pid == pid and (e.state=="paused" or e.state == "waiting" or e.state == "downloading" or e.state == "extracting"
         or e.state == "installing") then
       return e
     end
@@ -135,6 +137,9 @@ function D.enqueue(p, opts)
       .. ((opts and opts.dest_dir and opts.dest_dir:match("^/roms2/")) and " • SD2"
         or ((opts and opts.dest_dir and opts.dest_dir:match("^/roms/")) and " • SD1" or "")),
     stages = {} }
+  if opts and opts.mode=="rom" and not opts.local_file and not Checkpoint.create(e) then
+    return false,L("Não foi possível salvar o download no cartão.")
+  end
   -- mais recentes primeiro (depois dos que ja estao na fila)
   local pos = 1
   for i, o in ipairs(D.list) do
@@ -197,7 +202,8 @@ function D.pump(can_start)
         e.job.background = D.background
         e.state = "downloading"
       else
-        e.state, e.error = "error", err
+        e.state, e.error = e.key_sd and "paused" or "error", err
+        e.reason=err
         save()
       end
       return e
@@ -210,6 +216,7 @@ function D.update()
   local e = D.active()
   if not e or e.ext then return end
   local j = e.job
+  if j.shield then e.shield = j.shield end
   if j.finished then return end
   e.state = PHASE_STATE[j.phase] or e.state
   local stg = STAGE_OF[j.phase]
@@ -253,10 +260,24 @@ end
 function D.on_finished(j)
   local e = j.download_entry
   if not e then return end
+  if j.shield or (j.opts and j.opts.mode=="rom" and require("core.shield_history").is_block(j.error_code)) then
+    local H=require("core.shield_history")
+    H.finish(j,e.name,"rom",j.result,j.error_code)
+    e.shield=j.shield
+  end
   e.job = nil
   e.speed, e.eta = nil, nil
   e.elapsed = e.started and (love.timer.getTime() - e.started) or nil
   e.stages = e.stages or {}
+  if e.key_sd then
+    if j.result=="paused" or (j.result=="error" and (j.phase=="download" or j.phase=="prepare")) then
+      e.state,e.reason="paused",j.pause_reason or j.error
+      e.done=j.done or e.done
+      Checkpoint.save(e)
+      return
+    end
+    Checkpoint.forget(e)
+  end
   if j.result == "done" then
     e.state = "done"
     if e.port and e.port.section=="games" and e.opts and e.opts.mode=="rom" then
@@ -303,11 +324,17 @@ function D.on_finished(j)
 end
 
 --- Cancela: tira da fila (aguardando) ou interrompe o download ativo
+function D.resume(e) return Checkpoint.resume(e) end
 function D.cancel(e)
-  if e.state == "waiting" then
+  if e.state == "waiting" or e.state=="paused" then
+    if e.key_sd then
+      if not Checkpoint.discard(e) then return false end
+      Checkpoint.forget(e)
+    end
     e.state = "cancelled"
     e.date = os.date("%d/%m/%Y %H:%M")
     save()
+    return true
   elseif e.ext and e.job and not e.job.finished then
     if e.cancel_fn then e.cancel_fn() end
   elseif e.job and not e.job.finished then
@@ -405,7 +432,7 @@ end
 function D.history_count()
   local n = 0
   for _, e in ipairs(D.list) do
-    if not (e.state == "waiting" or e.job) then n = n + 1 end
+    if not (e.state == "waiting" or e.state=="paused" or e.job) then n = n + 1 end
   end
   return n
 end
@@ -415,7 +442,7 @@ end
 function D.clear_history()
   local keep = {}
   for _, e in ipairs(D.list) do
-    if e.state == "waiting" or e.job then keep[#keep + 1] = e end
+    if e.state == "waiting" or e.state=="paused" or e.job then keep[#keep + 1] = e end
   end
   D.list = keep
   save()

@@ -15,11 +15,13 @@
 -- =============================================================================
 require("love.timer")
 require("love.data")
+require("love.filesystem")
 local job = ...
 local OUT = love.thread.getChannel(job.out_channel)
 local IN = love.thread.getChannel(job.in_channel)
 local Formats = require("core.updater.formats")
 local Ref = require("core.bios_ref")
+local Shield = require("core.rom_shield")
 local json = require("lib.json")
 
 local shq, capture = Formats.shq, Formats.capture
@@ -32,7 +34,35 @@ local function fail(code, detail, extra)
   OUT:push(m)
   error("__stop__", 0)
 end
-local function cancelled() return IN:pop() == "cancel" end
+local was_cancelled=false
+local function cancelled() if IN:pop()=="cancel" then was_cancelled=true end;return was_cancelled end
+local shield_files,shield_bytes,shield_t0=0,0,nil
+local ShieldDB=require("core.shield_db")
+local shield_hashes,shield_count=ShieldDB.load()
+local blocked_tmp
+local function shield_event(state,partial)
+  OUT:push({t="shield",state=state,files=shield_files,bytes=shield_bytes+(partial or 0),
+    signatures=shield_count,ms=math.floor((love.timer.getTime()-(shield_t0 or love.timer.getTime()))*1000)})
+end
+local function shield_begin()
+  shield_files,shield_bytes,shield_t0=0,0,love.timer.getTime()
+  shield_event("scanning")
+end
+local function scan_bios(path)
+  local ok, code, bytes, detail = Shield.scan_file(path, cancelled,function(n) shield_event("scanning",n) end,shield_hashes)
+  if not ok then
+    if code == "cancelled" then OUT:push({t="cancelled"}); error("__stop__", 0) end
+    if code=="shield_blocked" then
+      local kept,slot=pcall(ShieldDB.quarantine,path)
+      if kept and slot then OUT:push({t="shield_quarantine",slot=slot}) end
+      -- A blocked BIOS staging tree must never be offered for installation.
+      if blocked_tmp then sh("rm -rf -- "..shq(blocked_tmp)) end
+    end
+    fail(code,detail)
+  end
+  shield_files,shield_bytes=shield_files+1,shield_bytes+(bytes or 0)
+  shield_event("scanning")
+end
 local function fsize(p)
   local f = io.open(p, "rb")
   if not f then return nil end
@@ -254,6 +284,9 @@ function ops.analyze()
   local pkg = job.pkg
   local fmt = Formats.detect_magic(pkg)
   if not fmt then fail("format") end
+  phase("verify")
+  shield_begin()
+  scan_bios(pkg)
   local tool = job.tools[fmt]
   if not tool then fail("no_tool", Formats.LABEL[fmt]) end
   phase("list")
@@ -267,6 +300,7 @@ function ops.analyze()
       fail("path", p)
     end
     if e.link then fail("link", p) end
+    if e.size and (e.size < 0 or e.size > Shield.MAX_MEMBER or total > Shield.MAX_EXPANDED - e.size) then fail("shield_limit") end
     total = total + (e.size or 0)
   end
   phase("test")
@@ -280,6 +314,7 @@ function ops.analyze()
   -- pasta temporaria: registrada ANTES de criar (a limpeza a reconhece)
   local id = os.date("%Y%m%d-%H%M%S")
   local tmp = A .. "/tmp/" .. id
+  blocked_tmp=tmp
   sh("mkdir -p " .. shq(A .. "/tmp"))
   reg_add(tmp, "tmp", { pkg = pkg })
   sh("rm -rf " .. shq(tmp) .. " && mkdir -p " .. shq(tmp))
@@ -299,6 +334,7 @@ function ops.analyze()
   for i, rel in ipairs(files) do
     if cancelled() then OUT:push({ t = "cancelled" }); error("__stop__", 0) end
     local abs = tmp .. "/" .. rel
+    scan_bios(abs)
     local md5, sha, size = hashes(abs, true)
     local c = Ref.classify(rel, size, md5)
     local it = { rel = rel, size = size, md5 = md5, sha256 = sha, kind = c.kind, target = c.target,
@@ -344,6 +380,7 @@ function ops.analyze()
     items[#items + 1] = it
     progress(i, #files)
   end
+  shield_event("clear")
   OUT:push({ t = "done", analysis = { id = id, tmp = tmp, pkg = pkg, pkg_name = pkg:match("([^/]+)$"), time = os.time(),
     format = fmt, tool = tool.name, items = items, bios_dir = job.bios_dir, roms_dir = job.roms_dir, db = Ref.db().source } })
 end
@@ -392,7 +429,10 @@ function ops.install()
   local bkdir = BK .. "/" .. stamp
   -- conferencias antes de mexer em qualquer coisa
   phase("check", #items)
+  shield_begin()
   for i, it in ipairs(items) do
+    if is_link(it.src) or is_dir(it.src) then fail("shield_scan") end
+    scan_bios(it.src)
     local md5 = hashes(it.src)
     if md5 ~= it.md5 then fail("src_changed", it.rel) end
     local root = it.target:sub(1, 1) == "@" and job.roms_dir or job.bios_dir
@@ -409,6 +449,7 @@ function ops.install()
     end
     progress(i, #items)
   end
+  shield_event("clear")
   local need = 0
   for _, it in ipairs(items) do if not it.skip then need = need + (fsize(it.src) or 0) * 2 end end
   local free = free_space(job.bios_dir)

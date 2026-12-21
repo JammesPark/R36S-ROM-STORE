@@ -17,7 +17,7 @@ local ok, err = pcall(function()
     r.status = W.status()
   elseif job.op == "scan" then
     r.status = W.status()
-    if r.status.nmcli and r.status.iface and r.status.radio ~= false then
+    if r.status.available and r.status.running ~= false and r.status.iface and r.status.radio ~= false then
       r.list, r.error = W.scan(r.status.iface)
     end
   elseif job.op == "saved" then
@@ -39,6 +39,8 @@ local ok, err = pcall(function()
   end
 end)
 job.psk = nil
-if not ok then r.error = tostring(err) end
+if not ok then r.error = "Wi-Fi operation failed" end
+local st = r.status or {}
+print(string.format("[r36sbr] wifi: backend=%s op=%s available=%s running=%s adapter=%s connected=%s result=%s", tostring(st.backend or "none"), tostring(job.op), tostring(st.available), tostring(st.running), tostring(st.iface ~= nil), tostring(st.connected), r.error and "error" or (r.result and tostring(r.result.state) or (r.ok == false and "failed" or "done"))))
 r.sudo = W.SUDO
 OUT:push(r)

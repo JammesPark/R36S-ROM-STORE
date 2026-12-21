@@ -94,6 +94,9 @@ function M.status(p)
     end
   end
   if st == "none" then
+    -- Startup does not need the full PortMaster inventory. The first actual
+    -- port lookup still performs the original scan before trusting absence.
+    M.ensure_scan()
     local ver
     found, ver = Scan.find(p)
     if found then
@@ -284,6 +287,7 @@ function M.local_ports(catalog_ports)
     return result
   end
 
+  M.ensure_scan()
   local used = {}
   for _, p in ipairs(catalog_ports) do
     if M.status(p) ~= "none" then
@@ -325,6 +329,12 @@ function M.rescan(force)
   local before = Scan.time
   Scan.refresh(force)
   if Scan.time ~= before then M.cache = {} end
+end
+
+-- Lazy initialization only. Explicit refreshes and destructive operations
+-- still take the same fresh snapshots as before.
+function M.ensure_scan()
+  if Scan.time == -1 then M.rescan() end
 end
 
 return M

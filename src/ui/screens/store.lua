@@ -21,9 +21,10 @@ local Prefs = require("core.prefs")
 local Themes = require("core.themes")
 
 local S = {}
--- Pulse e Matrix oferecem as mesmas tres vistas, com preferencias independentes.
-local VIEWS = { "list", "grid", "showcase" }
-local VIEW_NAMES = { list = "Lista", grid = "Grade Jedi", showcase = "Vitrine Pastel" }
+-- Cada tema mantém sua própria seleção de visualização.
+local VIEWS = { "list", "grid", "showcase", "grid4", "grid5" }
+local VIEW_NAMES = { list = "Lista", grid = "Grade Jedi", showcase = "Vitrine Pastel",
+  grid4 = "Grade 4×2", grid5 = "Grade 5×2" }
 
 local function view_key()
   if Themes.current=="voltage" then return "rom_view_voltage" end
@@ -32,7 +33,7 @@ end
 local function active_view(section)
   if section=="tools" then return T.style.list=="grid" and "grid" or "list" end
   local id=Prefs.get(view_key())
-  if id=="grid" or id=="showcase" or id=="list" then return id end
+  for _, view in ipairs(VIEWS) do if id == view then return id end end
   return (Themes.current=="neongrid" or Themes.current=="voltage") and "grid" or "list"
 end
 
@@ -243,17 +244,17 @@ function S:draw_list()
     local msg, sub
     local area = Cats.SECTION_BY_ID[self.section].name
     if self.filter == "favs" then
-      msg, sub = L("Lista vazia"), L("Nenhum favorito em ") .. area .. L(".\nNa loja, pressione SELECT sobre um port para marcar com a estrela.")
+      msg, sub = L("Lista vazia"), L("Nenhum favorito em ") .. area .. L(".\nNa loja, pressione SELECT sobre um item para marcar com a estrela.")
     elseif self.installed_only or (self.filter == "installed" and self.section=="games") then
       msg,sub=L("Nada instalado"),L("Nenhuma ROM baixada por este aplicativo até agora.")
     elseif self.filter == "installed" then
-      msg, sub = L("Nada instalado"), L("Nenhum port de ") .. area .. L(" instalado no console.")
+      msg, sub = L("Nada instalado"), L("Nenhum item de ") .. area .. L(" instalado no console.")
     elseif self.section=="games" and (self.filter=="all" or self.filter:sub(1,4)=="cat:") then
       msg,sub=L("Categoria vazia"),L("Não há ROMs neste sistema do catálogo próprio.")
     elseif self.filter:sub(1, 4) == "cat:" then
-      msg, sub = L("Categoria vazia"), L("Não existem ports disponíveis nesta categoria.")
+      msg, sub = L("Categoria vazia"), L("Não existem itens disponíveis nesta categoria.")
     else
-      msg, sub = L("Nenhum port ainda"), L("Não existem ports disponíveis em ") .. area .. L(".\nEles aparecem aqui quando o catálogo for atualizado (Configurações).")
+      msg, sub = L("Nenhum item ainda"), L("Não existem itens disponíveis em ") .. area .. L(".\nEles aparecem aqui quando o catálogo for atualizado (Configurações).")
     end
     G.text(T.f.pix16, U.upper(msg), LIST_X, LIST_Y + 130, T.c.dim, "center", T.W - 24)
     G.text(T.f.body, sub, LIST_X + 20, LIST_Y + 162, T.c.faint, "center", T.W - 64)
@@ -389,7 +390,7 @@ function S:draw_showcase()
 end
 
 -- Neon Grid: grade de capas (ui/covergrid.lua) com o port escolhido em destaque
-function S:draw_grid()
+function S:draw_grid(view)
   local items = self.items
   local function cover(i, x, y, w, h)
     local p = items[i]
@@ -428,7 +429,7 @@ function S:draw_grid()
   end
   local short = p.builtin and (p.short or "") or Catalog.text(p, "short")
   CG.draw(self, {
-    top = 82, n = #items, sel = self.sel, draw_cover = cover,
+    top = 82, n = #items, sel = self.sel, draw_cover = cover, view = view,
     name = Region.display_name(p), pills = pills, tags = tags, desc = short ~= "" and short or I18N.tr(L("Sem descrição.")),
     is_new = function(i) return Catalog.is_new(items[i]) and App.status(items[i]) == "none" end,
     badge = function(i)
@@ -443,7 +444,8 @@ end
 function S:draw()
   local view = active_view(self.section)
   -- A lista baixa a capa selecionada; grade/vitrine priorizam a regiao visivel.
-  local page = view == "grid" and math.floor((self.sel - 1) / CG.COLS) or self.sel
+  local cols = CG.columns(view)
+  local page = cols and math.floor((self.sel - 1) / cols) or self.sel
   Covers.focus_view(self, tostring(self.filter) .. ":" .. view .. ":" .. page, self.items[self.sel])
   local right = string.format(L("%d de %d"), #self.items > 0 and self.sel or 0, #self.items)
   if self.section == "games" then
@@ -451,8 +453,8 @@ function S:draw()
   end
   G.header(self:title(), right)
   self:draw_tabs()
-  if view == "grid" and #self.items > 0 then
-    self:draw_grid()
+  if cols and #self.items > 0 then
+    self:draw_grid(view)
   elseif view == "showcase" and #self.items > 0 then
     self:draw_showcase()
   else
@@ -506,9 +508,9 @@ function S:action(act)
     return
   end
   local n = #self.items
-  if active_view(self.section) == "grid" and n > 0 and (act == "up" or act == "down" or act == "left" or act == "right") then
+  local c = CG.columns(active_view(self.section))
+  if c and n > 0 and (act == "up" or act == "down" or act == "left" or act == "right") then
     -- grade de capas: esquerda/direita andam 1, cima/baixo uma fileira
-    local c = CG.COLS
     if act == "left" then self.sel = math.max(1, self.sel - 1)
     elseif act == "right" then self.sel = math.min(n, self.sel + 1)
     elseif act == "up" then if self.sel > c then self.sel = self.sel - c end

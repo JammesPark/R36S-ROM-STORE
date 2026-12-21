@@ -303,7 +303,7 @@ function S:draw()
   local info = p.is_local and (L("Instalado em: ") .. (detected or Manifest.installed_dir(p)) .. L(" (fora do catálogo)"))
     or ((App.status(p) ~= "none" or registered) and (L("Instalado em: ") .. (detected or Manifest.installed_dir(p))))
     or (p.download_url:match("^https?://") and L("Destino: escolher SD1 ou SD2 ao baixar")
-    or L("O link de download deste port ainda não foi cadastrado."))
+    or L("O link de download deste item ainda não foi cadastrado."))
   G.text_fit(T.f.small, info, DX, by + 48, DW, T.c.faint)
 
   if Favorites.is(p) then
@@ -481,7 +481,7 @@ function S:neon_action(act)
       App.toast(App.status(self.port) == "none" and L("Instale o port para poder iniciá-lo pela loja.")
         or L("Não encontrei o script deste port na pasta de ports."), "warn")
     elseif b.id == "remove" then
-      App.toast(L("Este port não está instalado."), "info")
+      App.toast(self.port.section=="games" and L("Esta ROM não está instalada.") or L("Este port não está instalado."), "info")
     elseif b.id == "primary" then
       return false   -- mesmo aviso do botao principal classico
     end
@@ -532,7 +532,7 @@ function S:action(act)
     end
     if not enabled then
       App.toast(self.port.is_local and L("Este port foi instalado fora da loja e já está no console.")
-        or L("Este port ainda não tem link de download."), "warn")
+        or L("Este item ainda não tem link de download."), "warn")
       return
     end
     local p = self.port

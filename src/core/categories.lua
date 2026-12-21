@@ -13,7 +13,7 @@ local K = {}
 
 K.SECTIONS = {
   { id = "games", name = "ROMs", short = "ROMs" },
-  { id = "tools", name = "Ports Utilitários e Ferramentas", short = "Utilitários" },
+  { id = "tools", name = "Utilitários e Ferramentas", short = "Utilitários" },
 }
 K.SECTION_BY_ID = {}
 for _, s in ipairs(K.SECTIONS) do K.SECTION_BY_ID[s.id] = s end

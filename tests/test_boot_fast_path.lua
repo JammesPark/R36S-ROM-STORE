@@ -48,3 +48,40 @@ Jobs.update(.004)
 assert(not done,"normal cooperative jobs must still yield")
 while not done do Jobs.update(.004) end
 print("PASS: direct boot, real step progress, JSON parity and cooperative post-boot jobs")
+
+-- A heavy catalog stage uses the existing larger boot slice, while simple
+-- stages still complete directly. No stage is counted before completion.
+local count2,finished,entered,draws=0,false,0,0
+local fake_current=nil
+S:enter({steps={{"catalog",function()
+  entered=entered+1
+  assert(Jobs.running==coroutine.running())
+  for i=1,15988 do
+    count2=count2+1
+    time=time+.000025
+    Jobs.checkpoint(i)
+  end
+  fake_current={total=count2}
+end,cooperative=true},{"space",function()assert(fake_current.total==15988) end}},
+on_done=function()finished=true end})
+local frames=0
+while not finished do
+  Jobs.update(.040)
+  S:update()
+  if S.running then
+    assert(S.completed==0 and not fake_current,"partially published catalog")
+    draws=draws+1
+  end
+  S.drawn=true
+  frames=frames+1
+  assert(frames<40,"unbounded boot frame count")
+end
+assert(entered==1 and count2==15988 and S.completed==2 and #Jobs.queue==0)
+assert(draws>=2 and draws<=15)
+-- A failing cooperative stage must not leave the splash permanently busy.
+local recovered=false
+S:enter({steps={{"bad",function()error("synthetic error") end,cooperative=true},
+ {"next",function()recovered=true end}}})
+for i=1,20 do Jobs.update(.040);S:update();S.drawn=true end
+assert(recovered and S.done and not S.running and #Jobs.queue==0)
+print("PASS: opt-in cooperative boot catalog, bounded slices, atomic completion and error recovery")

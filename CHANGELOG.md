@@ -1,5 +1,11 @@
 # Histórico de versões
 
+## [0.7.11-beta] - 2026-12-21
+
+- Downloads de ROMs com pausa e retomada no mesmo cartão, recuperação após interrupções e ajuste automático das conexões do Aria2.
+- ROM Shield com verificação local por SHA-256, quarentena e histórico de verificações.
+- Ajustes de rede, Wi-Fi no ArchR, identificação de sistemas, inicialização e exibição das capas.
+
 ## [0.7.10-beta] - 2026-12-04
 
 - Correções ArchR: parâmetros de lançamento e cores padrão dos emuladores, resolução segura dos caminhos de SD1/SD2, migração dos caminhos de arte (issues #6, #7, #8 e #9).

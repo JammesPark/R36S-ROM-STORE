@@ -28,6 +28,9 @@ local ERRORS = {
   checksum = "Arquivo corrompido: a verificação (checksum) falhou.",
   bad_zip = "O arquivo compactado está corrompido e não pôde ser extraído.",
   unsafe_zip = "O pacote contém caminhos inseguros e foi recusado.",
+  shield_blocked = "ROM Shield: assinatura de teste ou ameaça conhecida detectada. Instalação bloqueada.",
+  shield_limit = "ROM Shield: limite de segurança do arquivo excedido. Instalação bloqueada.",
+  shield_scan = "ROM Shield: não foi possível verificar o arquivo. Instalação bloqueada.",
   empty_pkg = "O pacote não contém arquivos de port.",
   no_script = "Pacote inválido: nenhum script .sh na raiz do port.",
   install_failed = "Falha ao copiar para a pasta de ports: %s",
@@ -122,7 +125,7 @@ function I.start(p, opts)
   j.thread:start({ lang = require("lib.i18n").lang,
     out_channel = j.out, in_channel = j.inn,
     name = p.name, slug = p.slug,
-    url = p.download_url,
+    url = p.download_url, transfer_key=opts.transfer_key,
     expected_size = p.size_exact and p.size or 0,
     sha256 = p.sha256, md5 = p.md5,
     ports_dir = dest_dir, tmp_dir = (opts.mode == "extract") and C.TMP_DIR
@@ -176,7 +179,11 @@ function I.update()
   end
   local m = j.out_ch:pop()
   while m do
-    if m.t == "phase" then
+    if m.t == "shield_quarantine" then
+      j.shield_quarantine=m.slot
+    elseif m.t == "shield" then
+      require("core.shield_history").event(j,m)
+    elseif m.t == "phase" then
       j.phase = m.phase
       j.done = 0
       j.total = m.total
@@ -207,6 +214,8 @@ function I.update()
       if m.code == "encrypted" and j.opts and j.opts.password then
         j.error = L("Senha incorreta.")
       end
+    elseif m.t=="paused" then
+      j.finished,j.result,j.pause_reason=true,"paused",m.reason
     elseif m.t == "cancelled" then
       j.finished, j.result = true, "cancelled"
     end
@@ -248,6 +257,14 @@ function I.apply_es_cover(j, entries, prev)
     end)
   end)
   if not ok then U.log("gamelist.xml: erro ao aplicar a capa:", tostring(err)) end
+end
+
+function I.pause()
+  local j=I.job
+  if j and not j.finished and j.opts.transfer_key and (j.phase=="prepare" or j.phase=="download") then
+    j.in_ch:push({t="pause"})
+    return true
+  end
 end
 
 function I.cancel()

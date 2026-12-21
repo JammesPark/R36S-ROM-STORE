@@ -55,6 +55,7 @@ local STAGE = WORK .. "/stage"
 local CONTROL,PIDF,RCF
 local downloader_active=false
 
+local paused = false
 local cancelled = false
 local recovered = false
 local Recovery = require("core.rom_download_recovery")
@@ -63,6 +64,7 @@ local function check_cancel()
   local m = IN:pop()
   while m do
     if m.t == "cancel" then cancelled = true end
+    if m.t == "pause" then paused = true end
     m = IN:pop()
   end
   return cancelled
@@ -334,10 +336,10 @@ local function run()
 
   -- 1) espaco para o ZIP ----------------------------------------------------
   local avail = free_bytes(job.ports_dir)
-  if expected and avail and avail < expected + job.margin then
+  if not job.transfer_key and expected and avail and avail < expected + job.margin then
     return fail("no_space", string.format("%d|%d", expected + job.margin, avail))
   end
-  if check_cancel() then return cancel_done() end
+  if not job.transfer_key and check_cancel() then return cancel_done() end
 
   -- 2) download (em segundo plano, com acompanhamento) ---------------------
   send({ t = "phase", phase = "download", total = expected })
@@ -345,6 +347,54 @@ local function run()
   CONTROL=capture("umask 077; mktemp -d /tmp/r36s-rom-download.XXXXXXXX 2>/dev/null"):match("^%s*(/tmp/r36s%-rom%-download%.[%w]+)%s*$")
   if not CONTROL then return fail("no_write","/tmp: controle do downloader") end
   PIDF=CONTROL.."/dl.pid";RCF=CONTROL.."/dl.rc"
+  if job.mode=="rom" and job.transfer_key then
+    if #job.transfer_key~=32 or not job.transfer_key:match("^%x+$") then return fail("internal","transfer key") end
+    local folder=job.tmp_dir.."/exp711_"..job.transfer_key
+    local helper=job.fetch_sh:gsub("fetch%.sh$","rom_transfer.py")
+    local argv={helper,folder,CONTROL,PART,job.url,job.download_engine or "auto",
+      tostring(server_size or 0),tostring(catalog_size or 0),job.sha256 or "",tostring(job.margin or 0)}
+    for i,arg in ipairs(argv) do argv[i]=shq(arg) end
+    local pipe=io.popen("python3 -u "..table.concat(argv," ").." 2>/dev/null")
+    if not pipe then return fail("no_python") end
+    downloader_active=true
+    local result,detail,last,signal
+    local function poll()
+      check_cancel()
+      local action=cancelled and "cancel" or paused and "pause"
+      if action and action~=signal then
+        local f=io.open(CONTROL.."/"..action,"wb")
+        if f then f:close();signal=action end
+      end
+    end
+    poll()
+    for line in pipe:lines() do
+      poll()
+      local n=tonumber(line:match("^bytes (%d+)$"))
+      if n and n~=last then
+        send({t="progress",phase="download",done=n,total=expected})
+        last=n
+      elseif line=="checking" then
+        send({t="phase",phase="verify"})
+        last=nil
+      elseif line:match("^log ") then log("rom transfer",line:sub(5,150))
+      elseif line:match("^result ") then result,detail=line:match("^result (%w+)%s*(.*)$") end
+    end
+    pipe:close()
+    downloader_active=false
+    log("rom transfer",result or "missing_result",detail or "")
+    if result=="cancel" then return cancel_done() end
+    if result=="error" then return fail(detail,"") end
+    if result~="ok" and result~="recovered" then
+      local why={user=L("Pausado"),no_space=L("Espaço insuficiente"),unconfirmed=L("Conclusão não confirmada"),
+        unavailable=L("Arquivo ocupado ou cartão indisponível"),changed=L("O arquivo mudou no servidor.")}
+      cleanup()
+      send({t="paused",reason=why[detail] or L("Download interrompido. Tente retomar.")})
+      return
+    end
+    recovered=result=="recovered"
+    got=fsize(PART) or 0
+    send({t="progress",phase="download",done=got,total=expected})
+  else
   os.remove(PART)
   local wrapper_rc=RCF..".wrapper"
   local owner_file=PIDF..".owner"
@@ -494,6 +544,7 @@ exit "$r"]]
     if rc == 23 then return fail("no_space", "") end
     return fail("net_error", tostring(rc))
   end
+  end -- legacy transport for other jobs
   end -- fim do download
 
   -- 3) verificacao ----------------------------------------------------------
@@ -575,6 +626,12 @@ exit "$r"]]
     local f = io.open(helper_path, "wb")
     if not f then return fail("no_write", helper_path) end
     f:write(helper); f:close()
+    local db_path=WORK.."/shield_hashes.txt"
+    local snapshot,count=require("core.shield_db").snapshot()
+    local db=io.open(db_path,"wb")
+    if not db or count==0 then if db then db:close() end;return fail("shield_scan","SHA-256 database") end
+    local wrote=db:write(snapshot);local closed=db:close()
+    if not wrote or not closed then return fail("shield_scan","SHA-256 database") end
     local cancel_flag = WORK .. "/rom_cancel"
     local seven = ""
     if fmt == "7z" or fmt == "rar" or fmt == "zip" then seven = find_7z() or "" end
@@ -586,6 +643,7 @@ exit "$r"]]
       .. " --slug " .. shq((job.slug or ""):sub(1,110))
       .. " --format " .. shq(fmt) .. " --margin " .. tostring(job.margin or 0)
       .. " --sevenzip " .. shq(seven) .. " --cancel " .. shq(cancel_flag)
+      .. " --shield-db " .. shq(db_path)
       .. (recovered and " --recovered" or "")
     local pipe = io.popen(cmd .. " 2>&1; echo __ROM_EXIT:$?")
     if not pipe then return fail("internal", L("Não foi possível iniciar instalador de ROM")) end
@@ -593,7 +651,9 @@ exit "$r"]]
     for line in pipe:lines() do
       local phase,total=line:match("^PHASE|([%w_]+)|(%d+)$")
       local p,d,t=line:match("^PROGRESS|([%w_]+)|(%d+)|(%d+)$")
-      if phase then send({t="phase",phase=phase,total=tonumber(total)})
+      local ss,sf,sb,sm,sc=line:match("^SHIELD|([%w_]+)|(%d+)|(%d+)|(%d+)|(%d+)$")
+      if ss then send({t="shield",state=ss,files=tonumber(sf),bytes=tonumber(sb),ms=tonumber(sm),signatures=tonumber(sc)})
+      elseif phase then send({t="phase",phase=phase,total=tonumber(total)})
       elseif p then send({t="progress",phase=p,done=tonumber(d),total=tonumber(t)})
       elseif line:sub(1,5)=="DONE|" then
         installed,skipped=line:match("^DONE|([^|]+)|([01])$")
@@ -608,7 +668,13 @@ exit "$r"]]
     end
     pipe:close()
     if cancelled or code=="cancelled" then return cancel_done() end
-    if exitcode ~= 0 or not installed then return fail(code or "internal",detail or L("Falha no instalador de ROM")) end
+    if exitcode ~= 0 or not installed then
+      if code=="shield_blocked" and not job.local_file then
+        local ok,slot=pcall(function() require("love.data");return require("core.shield_db").quarantine(ZIP) end)
+        if ok and slot then send({t="shield_quarantine",slot=slot}) end
+      end
+      return fail(code or "internal",detail or L("Falha no instalador de ROM"))
+    end
     cleanup()
     sh("sync")
     send({t="done",entries={installed},skipped_extract=skipped=="1"})

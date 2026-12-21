@@ -125,43 +125,53 @@ local function normalize_port(raw, idx, cat_names, ctx)
   p.updated_at = str(raw.updated or raw.updated_at or raw.atualizado_em)
   p.changelog = str(raw.changelog or raw.notas_versao or raw.whats_new)
 
-  local cat = str(raw.category or raw.categoria or raw.genre)
-  if cat == "" then cat = "outros" end
-  local test_from_cat
-  local resolved=ctx.categories[cat]
-  if not resolved then
-    local id,kind=Cats.resolve(cat)
-    resolved={id,kind}
-    if ctx.category_count<256 then ctx.categories[cat]=resolved;ctx.category_count=ctx.category_count+1 end
-  end
-  p.category_id,test_from_cat=resolved[1],resolved[2]
-  if p.category_id == "testes_de_controles" then
-    -- os tres testes continuam separados: tipo proprio dentro da categoria unica
-    p.test_type = Cats.test_type(str(raw.test_type or raw.tipo_teste or raw.subtype), test_from_cat)
-  end
-  local official = Cats.BY_ID[p.category_id]
-  p.category = official and official.name or cat_names[p.category_id] or DEFAULT_CAT_NAMES[p.category_id] or cat
-  local section=str(raw.section or raw.area or raw.type or raw.tipo)
-  p.section = section=="games" and "games" or Cats.section_of(section,p.category_id)
-  -- Em ROMs as categorias sao SISTEMAS, nao generos (acao, RPG etc.).
-  -- Usa o id publicado pelo catalogo. No caso de formato antigo, aceita
-  -- identificacao por plataforma, preservando os filtros de ferramentas.
-  if p.section == "games" then
-    local sys = str(raw.system_id or raw.system or raw.sistema or raw.platform or raw.plataforma)
-    local raw_sys=raw.system_id or raw.system or raw.sistema
-    local raw_id=slug(raw_sys and sys or str(raw.category or raw.categoria or sys))
-    local chosen = cat_names[raw_id] and raw_id or nil
-    if not chosen and sys ~= "" then
-      local system_slug = slug(sys)
-      if cat_names[system_slug] then chosen = system_slug end
-      if not chosen then
-        for id, name in pairs(cat_names) do
-          if slug(name) == system_slug then chosen = id; break end
+  -- Canonical own-catalog rows already identify a declared system.
+  -- Reuse the same category ID/name only for the exact canonical shape.
+  -- Legacy aliases, controller tests and missing systems use the full path.
+  local canonical=raw.section=="games" and raw.category==raw.system_id
+    and ctx.canonical_systems[raw.system_id]
+  if canonical then
+    p.section,p.category_id,p.category="games",raw.system_id,canonical
+  else
+    local cat = str(raw.category or raw.categoria or raw.genre)
+    if cat == "" then cat = "outros" end
+    local test_from_cat
+    local resolved=ctx.categories[cat]
+    if not resolved then
+      local id,kind=Cats.resolve(cat)
+      resolved={id,kind}
+      if ctx.category_count<256 then ctx.categories[cat]=resolved;ctx.category_count=ctx.category_count+1 end
+    end
+    p.category_id,test_from_cat=resolved[1],resolved[2]
+    if p.category_id == "testes_de_controles" then
+      -- os tres testes continuam separados: tipo proprio dentro da categoria unica
+      p.test_type = Cats.test_type(str(raw.test_type or raw.tipo_teste or raw.subtype), test_from_cat)
+    end
+    local official = Cats.BY_ID[p.category_id]
+    p.category = official and official.name or cat_names[p.category_id] or DEFAULT_CAT_NAMES[p.category_id] or cat
+    local section=str(raw.section or raw.area or raw.type or raw.tipo)
+    p.section = section=="games" and "games" or Cats.section_of(section,p.category_id)
+    -- Em ROMs as categorias sao SISTEMAS, nao generos (acao, RPG etc.).
+    -- Usa o id publicado pelo catalogo. No caso de formato antigo, aceita
+    -- identificacao por plataforma, preservando os filtros de ferramentas.
+    if p.section == "games" then
+      local sys = str(raw.system_id or raw.system or raw.sistema or raw.platform or raw.plataforma)
+      local raw_sys=raw.system_id or raw.system or raw.sistema
+      local raw_id=slug(raw_sys and sys or str(raw.category or raw.categoria or sys))
+      local chosen = cat_names[raw_id] and raw_id or nil
+      if not chosen and sys ~= "" then
+        local system_slug = slug(sys)
+        if cat_names[system_slug] then chosen = system_slug end
+        if not chosen then
+          for id, name in pairs(cat_names) do
+            if slug(name) == system_slug then chosen = id; break end
+          end
         end
       end
+      p.category_id = chosen or (sys ~= "" and slug(sys) or raw_id)
+      p.category = cat_names[p.category_id] or (sys ~= "" and sys or cat)
     end
-    p.category_id = chosen or (sys ~= "" and slug(sys) or raw_id)
-    p.category = cat_names[p.category_id] or (sys ~= "" and sys or cat)
+  
   end
 
   p.size = U.parse_size(raw.size_bytes or raw.sizeBytes or raw.size or raw.tamanho)
@@ -213,7 +223,7 @@ function Catalog.parse(text)
     meta = data
     list = data.ports or data.games or data.jogos
   end
-  if type(list) ~= "table" then return nil, L("o catálogo não tem a lista \"ports\"") end
+  if type(list) ~= "table" then return nil, L("O catálogo não contém uma lista de itens válida.") end
 
   local cat_names, cat_order = {}, {}
   if type(meta.categories) == "table" then
@@ -258,7 +268,14 @@ function Catalog.parse(text)
       return result
     end
   end
-  local ctx={str=memo(str,2048),slug=memo(U.slug,256),categories={},category_count=0}
+  local canonical_systems={}
+  for id,name in pairs(cat_names) do
+    if #id<=64 and id:match("^[a-z0-9_%.%-]+$") and U.slug(id)==id
+      and Cats.resolve(id)~="testes_de_controles" then
+      canonical_systems[id]=name
+    end
+  end
+  local ctx={str=memo(str,2048),slug=memo(U.slug,256),categories={},category_count=0,canonical_systems=canonical_systems}
   for i, raw in ipairs(list) do
     checkpoint(i)
     local p, perr = normalize_port(raw, i, cat_names, ctx)
@@ -365,7 +382,7 @@ local function apply(res, source)
   Catalog.news = res.news or {}
   Catalog.source = source
   for _, w in ipairs(res.warnings) do U.log("catalogo:", w) end
-  U.log(string.format("catalogo carregado (%s): %d ports, %d categorias", source, #res.ports, #res.categories))
+  U.log(string.format("catalogo carregado (%s): %d ROMs, %d sistemas, %d utilitarios, %d categorias", source, Catalog.rom_total, Catalog.system_total, #(Catalog.by_section.tools or {}), #res.categories))
 end
 
 -- Apenas o canal proprio experimental; nunca a API legada.

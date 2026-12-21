@@ -19,6 +19,11 @@ local function records(fresh)
   presence={}
   return record_cache
 end
+-- Startup only loads the store's own registry. Presence and storage checks
+-- remain lazy, with fresh validation for installations and removals.
+function M.load()
+  records()
+end
 function M.invalidate()
   record_cache=nil;presence={}
   local storage=package.loaded["core.romstorage"]

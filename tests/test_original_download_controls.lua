@@ -41,9 +41,12 @@ O.install_action(App,"b");assert(I.job.ask_cancel)
 package.loaded["core.wifijob"]={start=function(op) assert(op~="radio");hit(op);return {}end}
 package.loaded["core.net"]={}
 local W=require("ui.screens.wifi");W:enter()
-W.status={nmcli=true,nm_running=true,radio=true,iface="wlan0"}
+W.status={backend="nmcli",available=true,running=true,nmcli=true,nm_running=true,radio=true,iface="wlan0"}
 assert(#W:items()==1 and W:items()[1].kind=="scan")
 W:action("r1");assert(#W:items()==0)
 W:action("up");W:action("down");W:action("a")
 assert(W.sel==1)
+W.status={backend="archr",available=true,running=true,radio=true,iface="wlan0"}
+W:action("l1");assert(#W:items()==1 and W:items()[1].kind=="scan")
+W:action("r1");assert(#W:items()==0)
 print("ORIGINAL CONTROLS: OK - atalhos restaurados, sem menu de pausa ou interruptor Wi-Fi")

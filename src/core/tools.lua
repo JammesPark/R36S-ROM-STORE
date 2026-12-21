@@ -7,6 +7,8 @@ local L = require("lib.i18n").L
 local T = {}
 
 T.LIST = {
+  { id = "hub_tool_rom_shield", name = "ROM Shield", screen = "rom_shield", icon = "manutencao",
+    short = "Histórico de segurança, resultados das verificações e teste de funcionamento." },
   { id = "hub_tool_sd", name = "Analisador do cartão SD", screen = "sdanalyzer", icon = "manutencao",
     short = "Espaço total, usado e livre, tamanho de cada pasta e os maiores arquivos do cartão. Somente leitura." },
   { id = "hub_tool_sdcheck", name = "Verificador do cartão SD", screen = "sdcheck", icon = "manutencao",

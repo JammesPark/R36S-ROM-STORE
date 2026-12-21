@@ -19,10 +19,14 @@ assert '"rom_view_matrix"' in store and '"rom_view_default"' in store
 assert 'change_view(act == "l2" and -1 or 1)' in store
 assert 'Themes.current=="neongrid"' in store
 assert 'active_view(self.section) == "showcase"' in store
-assert 'active_view(self.section) == "grid"' in store
+assert 'CG.columns(active_view(self.section))' in store
+assert '"grid4", "grid5"' in store
+assert 'self:draw_grid(view)' in store
 assert 'self.section == "games" and Themes.current == "default"' not in store
 settings = (root / "ui/settings_extra.lua").read_text(encoding="utf-8")
 assert '"rom_view_default"' in settings and '"rom_view_matrix"' in settings
+assert settings.count('id = "grid4"') == 3
+assert settings.count('id = "grid5"') == 3
 inputsrc = (root / "core/input.lua").read_text(encoding="utf-8")
 assert 'lefttrigger = "l2", righttrigger = "r2"' in inputsrc
 mainsrc = (root / "main.lua").read_text(encoding="utf-8")
@@ -32,7 +36,7 @@ for code, color in {"JP": "#FF738A", "CN": "#FFC065", "TW": "#58E0A6", "HK": "#B
     assert f'{code} = T.hex("{color}")' in region, (code, color)
 for name in ("store.lua", "details.lua"):
     assert 'require("ui.region")' in (root / "ui/screens" / name).read_text(encoding="utf-8")
-print("EXPERIMENTAL LAYOUTS: OK (3 temas, 3 vistas, L2/R2, selos regionais)")
+print("EXPERIMENTAL LAYOUTS: OK (3 temas, 5 vistas, L2/R2, selos regionais)")
 
 # Cabecalhos aprovados e geometria 640x480 das marcas.
 menu = (root / "ui/screens/menu.lua").read_text(encoding="utf-8")

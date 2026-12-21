@@ -14,6 +14,11 @@ local lg = love.graphics
 local CG = {}
 
 CG.COLS = 6
+function CG.columns(view)
+  if view == "grid4" then return 4 end
+  if view == "grid5" then return 5 end
+  if view == "grid" then return CG.COLS end
+end
 local CW, CH = 88, 114
 local HERO_H = 106
 
@@ -31,6 +36,8 @@ end
 ---       tags = { {txt, cor} }, desc, badge(i) -> cor|nil }
 function CG.draw(st, o)
   local top = o.top or 82
+  local cover_only = o.view == "grid4" or o.view == "grid5"
+  if not cover_only then
   -- destaque do item escolhido
   local x, y, w, h = 14, top + 2, T.W - 28, HERO_H
   G.rect(x + 2, y + 4, w, h, T.c.shadow, 8)
@@ -67,19 +74,28 @@ function CG.draw(st, o)
   for i = 1, math.min(2, #lines) do
     G.text(T.f.small, lines[i] .. ((i == 2 and #lines > 2) and "…" or ""), tx, y + 68 + (i - 1) * 16, T.c.dim)
   end
-  -- grade de capas
-  local gy = y + h + 10
-  local rows = math.max(1, math.floor((T.H - 40 - gy + 8) / (CH + 8)))
-  local cols = CG.COLS
-  local gap = math.floor((T.W - 28 - cols * CW) / (cols - 1))
+  end
+  -- Two full-height rows without the selected-game panel.
+  local gy = cover_only and (top + 6) or (top + 2 + HERO_H + 10)
+  local rows = cover_only and 2 or math.max(1, math.floor((T.H - 40 - gy + 8) / (CH + 8)))
+  local cols = CG.columns(o.view) or CG.COLS
+  local CW, CH = CW, CH
+  local row_gap = cover_only and 12 or 8
+  local bottom = T.H - (cover_only and 52 or 40)
+  if cover_only then
+    CW = math.floor((T.W - 36 - (cols - 1) * 12) / cols)
+    CH = math.floor((bottom - gy - row_gap) / rows)
+  end
+  local gap = cover_only and 12 or math.floor((T.W - 28 - cols * CW) / (cols - 1))
   local x0 = math.floor((T.W - (cols * CW + (cols - 1) * gap)) / 2)
   local row = math.floor((o.sel - 1) / cols)
   local sc = st.cg_scroll or 0
   if row < sc then sc = row elseif row >= sc + rows then sc = row - rows + 1 end
+  if cover_only then sc = math.max(0, math.min(sc, math.max(0, math.ceil(o.n / cols) - rows))) end
   st.cg_scroll = sc
   for i = sc * cols + 1, math.min(o.n, (sc + rows) * cols) do
     local c, r = (i - 1) % cols, math.floor((i - 1) / cols) - sc
-    local cx, cy = x0 + c * (CW + gap), gy + r * (CH + 8)
+    local cx, cy = x0 + c * (CW + gap), gy + r * (CH + row_gap)
     G.rect(cx + 2, cy + 3, CW, CH, T.c.shadow, 4)
     o.draw_cover(i, cx, cy, CW, CH)
     if o.is_new and o.is_new(i) then
@@ -96,9 +112,9 @@ function CG.draw(st, o)
   -- barra de rolagem
   local total = math.ceil(o.n / cols)
   if total > rows then
-    local bh = (T.H - 40 - gy) * rows / total
-    local by = gy + (T.H - 40 - gy - bh) * sc / math.max(1, total - rows)
-    G.rect(T.W - 7, gy, 3, T.H - 40 - gy, T.c.line, 2)
+    local bh = (bottom - gy) * rows / total
+    local by = gy + (bottom - gy - bh) * sc / math.max(1, total - rows)
+    G.rect(T.W - 7, gy, 3, bottom - gy, T.c.line, 2)
     G.rect(T.W - 7, by, 3, bh, T.style.focus or T.c.accent, 2)
   end
 end

@@ -19,14 +19,16 @@ function S:enter(p)
   self.msg = L("Iniciando...")
   self.done = false
   self.pending = false
+  self.running = false
+  self.generation = (self.generation or 0) + 1
   self.drawn = false
   self.on_done = p.on_done
 end
 
 function S:update()
-  if self.done or not self.drawn then return end
+  if self.done or self.running or not self.drawn then return end
   -- Publish the next stage label and render it BEFORE synchronous work.
-  -- Only one frame per stage; no cooperative delay inside the catalog.
+  -- Fast stages run directly; long CPU stages explicitly opt into slicing.
   if not self.pending then
     self.i=self.i+1
     local st=self.steps[self.i]
@@ -45,13 +47,23 @@ function S:update()
   local idx=self.i
   if st then
       require("lib.util").log("boot: start",idx,st[1])
-      -- Startup is noninteractive: run essential steps directly as before
-      -- adaptive scheduling. No frame-budget yields in catalog decoding.
-      local ok,e=pcall(st[2])
-      self.pending=false
-      self.completed=idx
-      require("lib.util").log("boot:",idx,string.format("%.0f ms",(love.timer.getTime()-started)*1000))
-      if not ok then print("[r36sbr] etapa de inicializacao falhou: " .. tostring(st[1]) .. ": " .. tostring(e)) end
+      local generation=self.generation
+      local function finish(ok,e)
+        if generation~=self.generation then return end
+        self.running=false
+        self.pending=false
+        self.completed=idx
+        require("lib.util").log("boot:",idx,string.format("%.0f ms",(love.timer.getTime()-started)*1000))
+        if not ok then print("[r36sbr] etapa de inicializacao falhou: " .. tostring(st[1]) .. ": " .. tostring(e)) end
+      end
+      if st.cooperative then
+        self.running=true
+        -- Reuse the boot budget (40 ms) from love.update. Only one job,
+        -- no per-record sleep, and no menu until the whole stage finishes.
+        require("core.frame_jobs").start(st[2],finish)
+      else
+        finish(pcall(st[2]))
+      end
   end
 end
 

@@ -1,0 +1,13 @@
+package.path="src/?.lua;"..package.path
+local DB=require("core.shield_db")
+local set,n=DB.load()
+assert(n==8 and set["a6296a79f44e21b76604d2d2bbf795d2cf380f70e39d45fbf166707ff3b4a6a4"])
+local raw,count=DB.snapshot();assert(count==8 and #raw==8*65)
+local a,b=DB.parse(string.rep("a",64).."\n"..string.rep("a",64).."\n")
+assert(b==1 and a[string.rep("a",64)])
+assert(not DB.parse("<html>"))
+local S=require("core.rom_shield")
+local p=os.tmpname();local f=assert(io.open(p,"wb"));f:write("abc");f:close()
+local ok,code=S.scan_file(p,nil,nil,{["ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"]=true})
+os.remove(p);assert(not ok and code=="shield_blocked")
+print("ROM Shield seed, strict parser and BIOS hash match OK")

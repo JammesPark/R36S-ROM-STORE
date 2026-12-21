@@ -270,25 +270,31 @@ function X.catalog_category()
             .. (Catalog.updated ~= "" and ("  •  v" .. Catalog.updated) or "")
         end },
       pref_choice(L("Visualização de ROMs (Pulse)"),
-        L("L2/R2 alternam entre Lista, Grade Jedi e Vitrine Pastel. A escolha fica salva por tema."),
+        L("L2/R2 alternam as visualizações, incluindo as grades 4×2 e 5×2 sem detalhes. A escolha fica salva por tema."),
         "rom_view_default", {
           { id = "list", label = L("Lista") },
           { id = "grid", label = L("Grade de capas (Jedi)") },
           { id = "showcase", label = L("Vitrine vertical (Pastel)") },
+          { id = "grid4", label = L("Grade 4×2") },
+          { id = "grid5", label = L("Grade 5×2") },
         }, "list"),
       pref_choice(L("Visualização de ROMs (Matrix)"),
-        L("L2/R2 alternam entre Lista, Grade Jedi e Vitrine Pastel. A escolha fica salva por tema."),
+        L("L2/R2 alternam as visualizações, incluindo as grades 4×2 e 5×2 sem detalhes. A escolha fica salva por tema."),
         "rom_view_matrix", {
           { id = "list", label = L("Lista") },
           { id = "grid", label = L("Grade de capas (Jedi)") },
           { id = "showcase", label = L("Vitrine vertical (Pastel)") },
+          { id = "grid4", label = L("Grade 4×2") },
+          { id = "grid5", label = L("Grade 5×2") },
         }, "grid"),
       pref_choice(L("Visualização de ROMs (Voltage)"),
-        L("L2/R2 alternam entre Lista, Grade Jedi e Vitrine Pastel. A escolha fica salva por tema."),
+        L("L2/R2 alternam as visualizações, incluindo as grades 4×2 e 5×2 sem detalhes. A escolha fica salva por tema."),
         "rom_view_voltage", {
           { id = "list", label = L("Lista") },
           { id = "grid", label = L("Grade de capas (Jedi)") },
           { id = "showcase", label = L("Vitrine vertical (Pastel)") },
+          { id = "grid4", label = L("Grade 4×2") },
+          { id = "grid5", label = L("Grade 5×2") },
         }, "grid"),
       pref_choice(L("Ordenação das listas"), L("Ordem dos jogos nas listas de ROMs. A pesquisa continua por nome."),
         "list_sort", X.SORTS, "catalog", function() App.on_catalog_changed() end),
@@ -338,7 +344,7 @@ function X.downloads_rows(dl_status)
     return d, e
   end
   return {
-    pref_choice(L("Mecanismo de download"), L("ROMs a partir de 32 MiB: Aria2 quando disponível; cURL/Wget como alternativa."), "download_engine", {
+    pref_choice(L("Mecanismo de download"), L("Automático: 2, 4 ou 8 conexões com SHA-256 e suporte do servidor. Alternativa: cURL/Wget."), "download_engine", {
       { id = "auto", label = L("Automático") }, { id = "normal", label = L("Normal") },
       { id = "accelerated", label = L("Acelerado (2 conexões)") }, { id = "turbo", label = L("Turbo (4 conexões)") },
     }, "auto"),

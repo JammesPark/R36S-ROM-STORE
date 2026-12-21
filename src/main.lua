@@ -52,7 +52,7 @@ local App = {
 }
 _G.App = App
 
-local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "netdiag", "update", "themes", "colors", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports", "resolution", "romroots" }
+local SCREEN_NAMES = { "disclaimer", "menu", "store", "categories", "utilities", "details", "rating", "about", "settings", "files", "search", "downloads", "news", "theme_store", "console", "textinput", "sdanalyzer", "integrity", "rom_shield", "netdiag", "update", "themes", "colors", "sdcheck", "esthemes", "splash", "language", "settings_cat", "tester", "consoleid", "wifi", "wifi_connect", "r36control", "sdmaint", "sdmaint_run", "compat", "datetime", "tzpicker", "datetime_edit", "pmmanager", "streamrec", "recordings", "updmgr", "upd_local", "upd_pkg", "upd_history", "upd_backups", "upd_notes", "bios", "bios_list", "bios_pkg", "bios_hist", "folderpick", "battery", "infolist", "licenses", "library", "library_games", "textview", "padtest", "pendports", "resolution", "romroots" }
 
 ---------------------------------------------------------------------------
 -- Navegacao
@@ -171,6 +171,7 @@ end
 --- Atualiza o catalogo. on_done(ok, mensagem) e opcional (usado pelas Configuracoes).
 --- Os ports instalados sao preservados: o registro de instalados nao e tocado.
 function App.refresh_catalog(user_initiated, on_done)
+  if user_initiated and App.catalog_retry then require("core.network_retry").reset(App.catalog_retry) end
   local started = Catalog.refresh_remote(function(ok, msg, changed)
     if changed then App.on_catalog_changed() end
     if not ok and #Catalog.ports > 0 then
@@ -595,7 +596,7 @@ function App.quit(force)
       title = L("Downloads em andamento"), kind = "warn",
       body = (a and (a.name .. L(" ainda está em andamento.")) or L("Há operações em andamento."))
         .. (w > 0 and ("\n" .. w .. L(" item(ns) aguardando na fila.")) or "")
-        .. L("\n\nOs downloads só continuam com o R36S ROM STORE aberto. Se sair agora, a operação atual é interrompida (os arquivos temporários são apagados e nada fica pela metade) e a fila é descartada."),
+        .. L("\n\nOs downloads só continuam com o R36S ROM STORE aberto. Downloads de ROMs ficam pausados para retomada na Central. Outras operações são interrompidas."),
       buttons = { { label = L("SAIR MESMO ASSIM"), fn = function() App.power_pending = pending; App.quit("downloads") end }, { label = L("VOLTAR") } },
       sel = 2,
     })
@@ -809,7 +810,19 @@ function love.load(args)
   -- etapas reais da inicializacao (a tela de abertura mostra o andamento)
   local steps = {
     { L("Carregando configurações..."), function() Covers.init(); Music.init(); Sfx.load() end },
-    { L("Lendo ROMs instaladas..."), function() Manifest.load(); Downloads.load(); Manifest.rescan() end },
+    { L("Lendo ROMs instaladas..."), function()
+      -- Load only persistent registries and download history at startup.
+      -- Port metadata/script inventory is unrelated to installed ROMs.
+      local function measured(label, fn)
+        local t=love.timer.getTime()
+        fn()
+        U.log("boot installed:",label,string.format("%.0f ms",(love.timer.getTime()-t)*1000))
+      end
+      measured("port_registry",Manifest.load)
+      measured("rom_registry",require("core.rom_installed").load)
+      measured("download_history",Downloads.load)
+      U.log("boot installed: port inventory deferred")
+    end },
     { L("Preparando ferramentas..."), function()
       local function measured(label,fn,...)
         local t=love.timer.getTime()
@@ -821,10 +834,13 @@ function love.load(args)
       require("core.net").start_watch(4)   -- estado do Wi-Fi (rodape do menu) sem travar a tela
       Stream.on_notify = function(text, kind) App.toast(text, kind) end
       Recorder.on_notify = function(text, kind) App.toast(text, kind) end
-      os.execute("mkdir -p " .. U.shq(C.TMP_DIR) .. " 2>/dev/null")
+      measured("temp_workspace",function()
+        -- Preserve existing recovery targets, avoid two shell launches
+        -- and do not invoke mkdir/rm when their work is unnecessary.
+        local tmp=U.shq(C.TMP_DIR)
+        U.exec_ok("d="..tmp.."; { [ -d \"$d\" ] || mkdir -p \"$d\"; } && { for p in \"$d\"/job_* \"$d\"/runtimes_job; do [ -e \"$p\" ] || [ -L \"$p\" ] || continue; rm -rf -- \"$p\" || exit 1; done; } 2>/dev/null")
+      end)
       measured("temp_cleanup",require("core.temp_cleanup").run,C.APP_DIR,love.filesystem.getSaveDirectory())
-      -- restos de instalacoes interrompidas (ex.: console desligado no meio)
-      os.execute("rm -rf " .. U.shq(C.TMP_DIR) .. "/job_* " .. U.shq(C.TMP_DIR) .. "/runtimes_job 2>/dev/null")
       measured("runtimes_recover",Runtimes.recover)
       -- Gerenciador do PortMaster: conclui (e confere) uma operacao interrompida
       measured("portmaster_recover",PM.recover)
@@ -849,21 +865,21 @@ function love.load(args)
       end
       if okg and what then
         App.boot_gamelist = what
-        U.log("gamelist.xml: entrada do hub", what)
+        U.log("gamelist.xml: entrada da ROM STORE", what)
       elseif okg and gerr then U.log("gamelist.xml:", gerr)
       elseif not okg then U.log("gamelist.xml: erro", tostring(what)) end
     end },
     { L("Carregando catálogo..."), function()
-      U.log("R36S ROM STORE", C.VERSION, "| ports:", C.PORTS_DIR, "| app:", C.APP_DIR)
+      U.log("R36S ROM STORE", C.VERSION, "| pasta de scripts:", C.PORTS_DIR, "| app:", C.APP_DIR)
       U.log("dados:", love.filesystem.getSaveDirectory())
       if not Catalog.load_local() then
         App.catalog_load_error = Catalog.remote_error
         U.log("catalogo offline: nenhum arquivo valido; tentativa online apos a abertura")
       else
         App.catalog_load_error = nil
-        U.log("catalogo offline:", Catalog.source_label(), #Catalog.ports, "ROMs")
+        U.log("catalogo offline:", Catalog.source_label(), Catalog.rom_total, "ROMs")
       end
-    end },
+    end, cooperative=true },
     { L("Verificando espaço livre..."), function() App.update_free_space() end },
   }
   App.push("splash", { steps = steps, on_done = function()
@@ -1012,7 +1028,7 @@ function App.launch_port(p)
     Prefs.set("recent_ports", table.concat(list, ","))
     App.quit(true)
   end
-  local body = string.format(L("O R36S ROM STORE vai fechar e %s vai abrir.\nAo sair do jogo, o hub abre de novo.\n\nScript: %s"), p.name, script)
+  local body = string.format(L("O R36S ROM STORE vai fechar e %s vai abrir.\nAo sair, a loja abre de novo.\n\nScript: %s"), p.name, script)
     .. "\n" .. L("Cartão: ") .. dir
   if Ftp.running() then body = body .. L("\n\nO servidor FTP será parado.") end
   App.show_dialog({ title = L("Iniciar o jogo?"), kind = "info", body = body,
@@ -1192,7 +1208,9 @@ function love.update(dt)
   local job_fps=App.eco and math.min(C.ECO_FPS,perf.profile().fps) or perf.profile().fps
   require("core.frame_jobs").update(perf.work_budget(boot,job_fps))
   if App.online_notice_at and App.t>=App.online_notice_at then App.online_notice_at=nil;require("core.updnotice").start() end
-  if App.online_catalog_at and App.t>=App.online_catalog_at then App.online_catalog_at=nil;App.net_services_ready=true;App.refresh_catalog(false) end
+  if App.online_catalog_at and App.t>=App.online_catalog_at then
+    App.online_catalog_at=nil;App.net_services_ready=true;App.catalog_initial_pending=true
+  end
   local low=resources.low_memory()
   if low~=App.memory_pressure then
     App.memory_pressure=low;Covers.memory_pressure(low)
@@ -1206,30 +1224,34 @@ function love.update(dt)
     App.cover_net_next=App.t+1
     local network = require("core.net").current()
     if network then
-      if App.cover_net_connected == false and network.connected then
+      local retry=require("core.network_retry")
+      App.catalog_retry=App.catalog_retry or retry.new()
+      local reconnected=App.cover_net_connected==false and network.connected
+      if reconnected then
         Covers.retry_failed()
-        if App.net_services_ready then
-          if Catalog.remote_state ~= "loading" and (Catalog.remote_state == "failed" or not Catalog.online_verified) then
-            App.refresh_catalog(false)
-          end
-          require("core.updnotice").reconnect()
+        if App.net_services_ready then require("core.updnotice").reconnect() end
+      end
+      if App.net_services_ready and not App.autotest and not App.itest then
+        -- First automatic fetch waits for a usable local connection. DNS
+        -- itself is verified only by the actual HTTPS request.
+        if App.catalog_initial_pending and network.connected then
+          App.catalog_initial_pending=false
+          if Catalog.remote_state~="loading" and not Catalog.online_verified then App.refresh_catalog(false) end
+        elseif reconnected and Catalog.remote_state~="loading"
+          and ((Catalog.remote_state=="failed" and retry.retryable(Catalog.remote_error))
+            or (Catalog.remote_state~="failed" and not Catalog.online_verified)) then
+          retry.reset(App.catalog_retry)
+          App.refresh_catalog(false)
+        end
+        local state=Catalog.remote_state
+        if state=="ok" and not Catalog.online_verified then state="idle" end
+        if retry.due(App.catalog_retry,love.timer.getTime(),network.connected,state,Catalog.remote_error) then
+          U.log("network recovery: catalog retry",App.catalog_retry.count)
+          App.refresh_catalog(false)
         end
       end
-      -- DNS can recover while Wi-Fi stays associated. Retry only transient
-      -- network failures, with a bounded backoff, without discarding local data.
-      local reason=tostring(Catalog.remote_error or "")
-      local retryable=reason:match("rc=6%f[%D]") or reason:match("rc=5%f[%D]") or reason:match("rc=7%f[%D]") or reason:match("rc=28%f[%D]") or reason:match("rc=1%f[%D]")
-      if network.connected and App.net_services_ready and Catalog.remote_state=="failed" and retryable and not App.autotest then
-        App.catalog_retry_count=App.catalog_retry_count or 0
-        if App.catalog_retry_count<3 then
-          App.catalog_retry_at=App.catalog_retry_at or (App.t+30*2^App.catalog_retry_count)
-          if App.t>=App.catalog_retry_at then
-            App.catalog_retry_count=App.catalog_retry_count+1;App.catalog_retry_at=nil
-            App.refresh_catalog(false)
-          end
-        end
-      elseif Catalog.online_verified and Catalog.remote_state=="ok" or not network.connected then
-        App.catalog_retry_at=nil;App.catalog_retry_count=0
+      if App.net_services_ready and not App.autotest and not App.itest then
+        require("core.shield_update").update(network.connected,not Installer.busy() and not App.memory_pressure)
       end
       App.cover_net_connected = network.connected
       Covers.set_online(network.connected)
@@ -1472,8 +1494,14 @@ function love.quit()
   if Runtimes.busy() then Runtimes.cancel() end
   if PM.busy() and PM.can_cancel() then PM.cancel() end
   if Installer.busy() then
-    -- interrompe o download em andamento; os temporarios sao limpos na proxima abertura
-    Installer.cancel()
+    if Installer.pause() then
+      local deadline=love.timer.getTime()+9
+      while Installer.busy() and love.timer.getTime()<deadline do
+        love.timer.sleep(0.05)
+        Installer.update()
+      end
+      if Installer.job and Installer.job.finished then Downloads.on_finished(Installer.job) end
+    else Installer.cancel() end
   end
   return false
 end

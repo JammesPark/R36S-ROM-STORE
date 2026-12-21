@@ -10,7 +10,9 @@ local U = require("lib.util")
 
 local N = { last = nil, time = -1 }
 
-local function is_loopback(ip) return ip:match("^127%.") ~= nil end
+local function unusable_ip(ip)
+  return ip=="0.0.0.0" or ip:match("^127%.")~=nil or ip:match("^169%.254%.")~=nil
+end
 
 local function ip_to_num(ip)
   local a, b, c, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
@@ -24,7 +26,7 @@ local function from_ip_cmd()
   local list = {}
   for iface, ip in out:gmatch("%d+:%s+([%w%._%-@]+)%s+inet%s+(%d+%.%d+%.%d+%.%d+)") do
     iface = iface:gsub("@.*", "")
-    if not is_loopback(ip) then list[#list + 1] = { iface = iface, ip = ip } end
+    if not unusable_ip(ip) then list[#list + 1] = { iface = iface, ip = ip } end
   end
   return list
 end
@@ -37,7 +39,7 @@ local function from_proc()
   for line in trie:gmatch("[^\n]+") do
     local ip = line:match("|%-%-%s+(%d+%.%d+%.%d+%.%d+)")
     if ip then prev = ip
-    elseif line:find("/32 host LOCAL", 1, true) and prev and not seen[prev] and not is_loopback(prev) then
+    elseif line:find("/32 host LOCAL", 1, true) and prev and not seen[prev] and not unusable_ip(prev) then
       seen[prev] = true
       ips[#ips + 1] = prev
     end
@@ -78,7 +80,7 @@ local function from_socket()
   local okp = u:setpeername("192.0.2.1", 9) -- endereco de documentacao (RFC 5737)
   local ip = okp and u:getsockname() or nil
   u:close()
-  if ip and ip ~= "0.0.0.0" and not is_loopback(ip) then return ip end
+  if ip and ip ~= "0.0.0.0" and not unusable_ip(ip) then return ip end
 end
 
 local function is_wireless(iface)

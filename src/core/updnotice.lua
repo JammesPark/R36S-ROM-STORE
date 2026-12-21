@@ -8,7 +8,8 @@ local C = require("config")
 local Prefs = require("core.prefs")
 local L = require("lib.i18n").L
 
-local N = { version = nil, label = nil, phase = "idle", popup_seen = false }  -- idle | waitnet | checking | done
+local Retry = require("core.network_retry")
+local N = { version = nil, label = nil, phase = "idle", popup_seen = false, retry=Retry.new() }  -- idle | waitnet | checking | done
 
 local NET_WAIT = 25      -- segundos esperando a rede antes de desistir nesta abertura
 
@@ -18,6 +19,8 @@ function N.enabled() return Prefs.get("upd_notify") ~= "0" end
 function N.start()
   if not N.enabled() or N.phase ~= "idle" then return end
   N.version, N.label, N.popup_seen = nil, nil, false
+  Retry.reset(N.retry)
+  N.own_failure=false
   N.phase, N.wait = "waitnet", NET_WAIT
 end
 
@@ -25,8 +28,11 @@ local function run_check()
   local Update = require("core.update")
   if not Update.source_url() then N.phase = "done"; return end
   N.phase = "checking"
+  N.own_failure=false
   Update.check(function()
     N.phase = "done"
+    N.own_failure=Update.state=="error" and Retry.retryable(Update.error)
+    if not N.own_failure then Retry.reset(N.retry) end
     local i = Update.info
     if Update.state == "available" and i and i.version then
       N.version, N.label = i.version, i.label
@@ -40,12 +46,30 @@ end
 function N.reconnect()
   if not N.enabled() or N.phase ~= "done" or N.version then return end
   local Update=require("core.update")
-  if Update.state=="checking" or Update.busy() or Update.state=="uptodate" then return end
+  if Update.state=="checking" or Update.busy() or Update.state=="uptodate" or Update.state=="available" then return end
+  -- A missing token, invalid feed, HTTP or certificate failure must not
+  -- generate another automatic request merely because Wi-Fi reconnected.
+  if Update.state=="error" and not Retry.retryable(Update.error) then return end
+  Retry.reset(N.retry)
   N.phase,N.wait="waitnet",NET_WAIT
 end
 
 function N.update(dt)
-  if N.phase ~= "waitnet" or not N.enabled() then return end
+  if not N.enabled() then return end
+  if N.phase=="done" and N.own_failure and not N.version then
+    local Update=require("core.update")
+    if Update.state~="error" or not Retry.retryable(Update.error) then
+      N.own_failure=false;Retry.reset(N.retry);return
+    end
+    local st=require("core.net").current()
+    if Update.busy() then return end
+    if Retry.due(N.retry,love.timer.getTime(),st and st.connected,"failed",Update.error) then
+      require("lib.util").log("network recovery: OTA feed retry",N.retry.count)
+      run_check()
+    end
+    return
+  end
+  if N.phase ~= "waitnet" then return end
   local st = require("core.net").current()
   if st and st.connected then
     -- nao disputa com uma verificacao aberta pelo usuario

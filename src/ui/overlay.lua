@@ -418,6 +418,11 @@ O.ask_password = ask_password
 
 function O.on_install_finished(app, j)
   O._confirm = nil
+  if j.result=="paused" then
+    Installer.clear()
+    app.toast(L("Download pausado").." • "..j.port.name,"warn")
+    return
+  end
   pcall(function() require("core.compat").invalidate() end)
   local p = j.port
   app.update_free_space()

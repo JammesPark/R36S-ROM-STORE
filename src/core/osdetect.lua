@@ -15,8 +15,8 @@ local D = {}
 local R = os.getenv("R36SBR_ROOTFS") or ""
 
 D.NAMES = { darkosre = "dArkOSRE", darkos = "dArkOS", arkos = "ArkOS", amberelec = "AmberELEC",
-  rocknix = "ROCKNIX", knulli = "KNULLI", jelos = "JELOS", batocera = "Batocera" }
-D.ORDER = { "darkosre", "darkos", "arkos", "amberelec", "rocknix", "knulli", "jelos", "batocera" }
+  rocknix = "ROCKNIX", knulli = "KNULLI", jelos = "JELOS", batocera = "Batocera", archr = "ArchR" }
+D.ORDER = { "archr", "darkosre", "darkos", "arkos", "amberelec", "rocknix", "knulli", "jelos", "batocera" }
 
 local function read(p, n)
   local f = io.open(R .. p, "r")
@@ -83,6 +83,24 @@ function D.detect()
       for _, p in ipairs(extra_paths or {}) do
         if exists(p) then add(id, 1, L("encontrado ") .. p) break end
       end
+    end
+  end
+  -- ArchR is a distinct firmware, not generic Arch Linux. Its official
+  -- image generator writes ID=archr, VERSION_ID and /etc/archr-release.
+  -- Older images can instead corroborate with the native launcher service.
+  local function archr_name(v)
+    v=U.trim(tostring(v or "")):lower()
+    return v=="archr" or v=="arch-r" or v=="arch r"
+  end
+  if archr_name(osr.ID) or archr_name(osr.NAME) then
+    add("archr", 2, "/etc/os-release: " .. (osr.PRETTY_NAME or osr.NAME or "ArchR"))
+    -- Report the installed image/build metadata, not a guessed release
+    -- from GitHub or a package version. Rolling updates may differ.
+    local version=U.trim(osr.VERSION_ID or "")
+    if version=="" then version=U.trim(osr.OS_VERSION or osr.VERSION or "") end
+    if version~="" then versions.archr=version end
+    for _,p in ipairs({"/etc/archr-release","/usr/lib/systemd/system/archr-launcher-session.service"}) do
+      if exists(p) then add("archr", 1, L("encontrado ") .. p);break end
     end
   end
   osr_match("amberelec", "amberelec", { "/storage/.config/emulationstation", "/storage/roms" })

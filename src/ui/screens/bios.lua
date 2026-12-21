@@ -146,7 +146,8 @@ function S:draw()
   if Bios.busy() then
     G.text(T.f.pix8, L("EM ANDAMENTO"), px + 14, y, T.c.accent2)
     y = y + 16
-    G.text_fit(T.f.bodyb, Bios.PHASE[j.phase or ""] or L("Preparando..."), px + 14, y, pw - 28, T.c.text)
+    local label=j.shield and j.shield.state=="scanning" and require("core.shield_history").line(j.shield,true) or Bios.PHASE[j.phase or ""] or L("Preparando...")
+    G.text_fit(T.f.bodyb, label, px + 14, y, pw - 28, T.c.text)
     y = y + G.step(T.f.bodyb, 22)
     if j.total and j.total > 0 then
       G.progress(px + 14, y, pw - 28, 10, j.done / j.total, T.c.accent2)

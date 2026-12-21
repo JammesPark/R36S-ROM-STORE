@@ -4,6 +4,7 @@ Nao sobrescreve arquivos existentes, nao executa scripts de arquivos baixados.
 Usa somente bibliotecas Python padrao; 7z/RAR requer 7-Zip incluido no app.
 """
 import argparse
+import hashlib
 import os
 import re
 import shutil
@@ -11,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 import unicodedata
 from pathlib import Path
@@ -43,6 +45,77 @@ DIRECT_ZIP = {"mame", "neogeo", "cps1", "cps2", "cps3"}
 MAX_ENTRIES = 30000
 MAX_NAME = 1024
 CHUNK = 1024 * 1024
+# Absolute safety ceilings, independent of advertised free space.
+MAX_EXPANDED = 64 * 1024**3
+MAX_MEMBER = 16 * 1024**3
+# Standard harmless EICAR test signature. Split to avoid storing an actual test file.
+SIGNATURES = ((b"EICAR-STANDARD-ANTIVIRUS-" + b"TEST-FILE", "EICAR"),)
+SIGNATURE_TAIL = max(len(pattern) for pattern, _ in SIGNATURES) - 1
+
+def scan_block(block, tail=b""):
+    data = tail + block
+    for pattern, label in SIGNATURES:
+        if pattern in data:
+            raise RomError("shield_blocked", label)
+    return data[-SIGNATURE_TAIL:]
+
+def expansion_limit(total, size):
+    if size < 0 or size > MAX_MEMBER or total > MAX_EXPANDED - size:
+        raise RomError("shield_limit", "Archive expansion limit")
+    return total + size
+
+_scan_files = 0
+_scan_bytes = 0
+_scan_start = None
+HASH_DB = set()
+
+def load_hash_db(path):
+    with open(path, 'rb') as f:
+        raw = f.read(1300001)
+    if len(raw) > 1300000:
+        raise RomError('shield_scan', 'Hash database too large')
+    rows = raw.splitlines()
+    if not rows or len(rows) > 20000 or any(not re.fullmatch(rb'[0-9a-f]{64}', x) for x in rows):
+        raise RomError('shield_scan', 'Invalid hash database')
+    return {x.decode('ascii') for x in rows}
+
+def check_digest(digest):
+    if digest in HASH_DB:
+        raise RomError('shield_blocked', 'SHA-256 IOC match: ' + digest)
+
+def shield_event(state, partial=0):
+    elapsed = int((time.monotonic() - _scan_start) * 1000) if _scan_start is not None else 0
+    emit("SHIELD", state, _scan_files, _scan_bytes + partial, elapsed, len(HASH_DB))
+
+def shield_begin():
+    global _scan_files, _scan_bytes, _scan_start
+    _scan_files = _scan_bytes = 0
+    _scan_start = time.monotonic()
+    shield_event("scanning")
+
+def scan_stream(reader, cancel, initial=b"", progress=False):
+    global _scan_files, _scan_bytes
+    tail = scan_block(initial)
+    digest = hashlib.sha256(initial)
+    done = len(initial)
+    last_report = done
+    while True:
+        check_cancel(cancel)
+        part = reader.read(CHUNK)
+        if not part:
+            break
+        tail = scan_block(part, tail)
+        digest.update(part)
+        done += len(part)
+        if progress and done - last_report >= 8 * 1024**2:
+            shield_event("scanning", done)
+            last_report = done
+    check_digest(digest.hexdigest())
+    _scan_files += 1
+    _scan_bytes += done
+    if progress:
+        shield_event("scanning")
+    return done
 # Conservative first-line gate, including Windows shortcuts.
 BLOCKED = {"sh","bash","exe","com","dll","so","bat","cmd","ps1","elf","desktop",
            "lnk","url","scf","cpl","msi","msp","scr","vbs","vbe","js","jse","wsf","wsh","hta","reg","inf","pif","appref-ms","application","autorun"}
@@ -61,16 +134,22 @@ def safe_payload_name(name):
         raise RomError("unsafe_zip", "Executável, script ou atalho no pacote de ROMs")
 
 def safe_payload_header(data):
-    if data.startswith((b"\x7fELF",b"#!",b"\x4c\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")):
+    if data.startswith((b"\x7fELF",b"#!",b"\xef\xbb\xbf#!",b"\x4c\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xc0\x00\x00\x00\x00\x00\x00\x46")):
         raise RomError("unsafe_zip","Assinatura de executável ou atalho disfarçado")
+    # A DEX header with valid version and terminator is not a console ROM.
+    if len(data)>=8 and re.fullmatch(rb"dex\n[0-9]{3}\x00", data[:8]):
+        raise RomError("unsafe_zip","Executável Android disfarçado")
     if data.startswith(b"MZ") and len(data)>=64:
         offset=int.from_bytes(data[60:64],"little")
         if offset+4<=len(data) and data[offset:offset+4]==b"PE\x00\x00":
             raise RomError("unsafe_zip","Executável PE disfarçado")
 
-def safe_payload_file(path):
+def safe_payload_file(path, cancel, progress=False):
     safe_payload_name(path.name)
-    with path.open("rb") as f:safe_payload_header(f.read(4096))
+    with path.open("rb") as f:
+        head = f.read(4096)
+        safe_payload_header(head)
+        scan_stream(f, cancel, head, progress)
 
 class RomError(Exception):
     def __init__(self, code, msg=""):
@@ -117,11 +196,13 @@ def write_file(reader, dest, expected, cancel):
     # Nao segue links preexistentes nem substitui arquivos no staging.
     with open(dest, "xb") as target:
         total = 0
+        tail = b""
         while True:
             check_cancel(cancel)
             part = reader.read(CHUNK)
             if not part:
                 break
+            tail = scan_block(part, tail)
             target.write(part)
             total += len(part)
             if total > expected:
@@ -144,7 +225,7 @@ def zip_extract(src, content, root, margin, cancel):
                     raise RomError("unsafe_zip", "Link ou arquivo especial no ZIP")
                 if x.flag_bits & 0x1:
                     raise RomError("encrypted", "ZIP com senha requer tratamento separado")
-                total += x.file_size
+                total = expansion_limit(total, x.file_size)
             check_space(root, total, margin)
             emit("PHASE", "extract", len(infos))
             for idx, info in enumerate(infos, 1):
@@ -173,7 +254,7 @@ def tar_extract(src, content, root, margin, cancel):
                 name_ok(x.name)
                 if not (x.isfile() or x.isdir()):
                     raise RomError("unsafe_zip", "Link ou dispositivo no TAR")
-                total += x.size if x.isfile() else 0
+                total = expansion_limit(total, x.size if x.isfile() else 0)
             check_space(root, total, margin)
             emit("PHASE", "extract", len(infos))
             for idx, member in enumerate(infos, 1):
@@ -225,7 +306,11 @@ def seven_extract(src, content, root, margin, cancel, binary):
         attrs = fields.get("Attributes", "")
         if attrs.startswith("l") or attrs.startswith("L") or attrs.startswith("h"):
             raise RomError("unsafe_zip", "Link no pacote 7z/RAR")
-        total += int(fields.get("Size", "0") or "0")
+        if count > MAX_ENTRIES:
+            raise RomError("shield_limit", "Archive entry limit")
+        if not fields.get("Size", "").isdigit():
+            raise RomError("bad_zip", "Unknown 7z/RAR member size")
+        total = expansion_limit(total, int(fields["Size"]))
     if count == 0 or count > MAX_ENTRIES:
         raise RomError("bad_zip", "Lista 7z/RAR vazia ou muito longa")
     check_space(root, total, margin)
@@ -247,9 +332,20 @@ def seven_extract(src, content, root, margin, cancel, binary):
     err = (proc.stderr.read(500) if proc.stderr else b"").decode("utf-8", "replace")
     if proc.returncode > 1:
         raise RomError("bad_zip", err[:120])
-    for item in content.rglob("*"):
+    actual = 0
+    for i, item in enumerate(content.rglob("*"), 1):
+        check_cancel(cancel)
+        if i > MAX_ENTRIES:
+            raise RomError("shield_limit", "Archive entry limit")
+        name_ok(item.relative_to(content).as_posix())
         if item.is_symlink() or not (item.is_file() or item.is_dir()):
             raise RomError("unsafe_zip", "Link ou item especial após extração")
+        if item.is_file():
+            if item.stat().st_nlink > 1:
+                raise RomError("unsafe_zip", "Hard link after extraction")
+            actual = expansion_limit(actual, item.stat().st_size)
+            if actual > total:
+                raise RomError("shield_limit", "Archive expanded beyond declared size")
     emit("PROGRESS", "extract", 1, 1)
 
 def validate_root(dest, system, root=None):
@@ -296,7 +392,9 @@ def verify_zip(src, cancel):
             infos = archive.infolist()
             if not infos or len(infos) > MAX_ENTRIES:
                 raise RomError("bad_zip", "Número de arquivos inválido")
+            total = 0
             for item in infos:
+                total = expansion_limit(total, item.file_size)
                 check_cancel(cancel)
                 name_ok(item.filename)
                 kind = stat.S_IFMT((item.external_attr >> 16) & 0xffff)
@@ -311,10 +409,7 @@ def verify_zip(src, cancel):
                     safe_payload_header(head)
                     if item.filename.lower().endswith((".zip",".7z",".rar")) or head.startswith((b"PK\x03\x04",b"7z\xbc\xaf\x27\x1c",b"Rar!\x1a\x07")):
                         raise RomError("unsafe_zip","Arquivo compactado aninhado no ROMset")
-                    while True:
-                        check_cancel(cancel)
-                        if not reader.read(CHUNK):
-                            break
+                    scan_stream(reader, cancel, head, progress=True)
     except NotImplementedError as exc:
         raise RomError("zip_method", str(exc)) from exc
     except (zipfile.BadZipFile, EOFError, RuntimeError) as exc:
@@ -368,18 +463,33 @@ def run(a):
     allowed = ALLOWED[a.system]
     direct = fmt == "rom_direct" or (fmt == "zip" and a.system in DIRECT_ZIP and suffix == "zip")
     recovered = getattr(a, "recovered", False)
+    shield_begin()
+    # Whole archive hash before extraction, then individual decompressed members.
+    if fmt != "rom_direct" or suffix == "zip" or zipfile.is_zipfile(src):
+        if src.stat().st_size > MAX_MEMBER:
+            raise RomError("shield_limit", "Archive size limit")
+        emit("PHASE", "verify", 1)
+        with src.open("rb") as stream:
+            scan_stream(stream, a.cancel, progress=True)
     if recovered and fmt in ("7z", "rar"):
         emit("PHASE", "verify", 1)
         verify_seven(src, a.sevenzip, a.cancel)
     if direct:
+        emit("PHASE", "verify", 1)
         if fmt == "zip" or suffix == "zip" or zipfile.is_zipfile(src):
-            emit("PHASE", "verify", 1)
-            # Integrity-only fallback cannot inspect payloads in unsupported ZIP methods.
+            # Inspect the decompressed members and validate every CRC.
             verify_zip(src, a.cancel)
+        else:
+            if src.stat().st_size > MAX_MEMBER:
+                raise RomError("shield_limit", "ROM size limit")
+            safe_payload_name(a.filename)
+            with src.open("rb") as stream:
+                head = stream.read(4096)
+                safe_payload_header(head)
+                scan_stream(stream, a.cancel, head, progress=True)
         if suffix not in allowed:
             raise RomError("unsupported_rom", f"{a.system}: .{suffix}")
-        if fmt == "rom_direct":
-            with src.open("rb") as stream: safe_payload_header(stream.read(4096))
+        emit("PROGRESS", "verify", 1, 1)
         target_name = a.filename
         staged = src
     else:
@@ -403,14 +513,31 @@ def run(a):
         else:
             raise RomError("unsupported_rom", fmt)
         extracted = game_files(content)
-        files = [x for x in extracted.rglob("*") if x.is_file()]
-        for item in files:
+        files = []
+        total = 0
+        for i, item in enumerate(extracted.rglob("*"), 1):
             check_cancel(a.cancel)
-            safe_payload_file(item)
+            if i > MAX_ENTRIES:
+                raise RomError("shield_limit", "Archive entry limit")
+            name_ok(item.relative_to(extracted).as_posix())
+            if item.is_symlink() or not (item.is_file() or item.is_dir()):
+                raise RomError("unsafe_zip", "Link or special file after extraction")
+            if item.is_file():
+                total = expansion_limit(total, item.stat().st_size)
+                files.append(item)
+        emit("PHASE", "verify", max(1, len(files)))
+        for idx, item in enumerate(files, 1):
+            check_cancel(a.cancel)
             if item.suffix.lower()==".zip" or zipfile.is_zipfile(item):
+                safe_payload_name(item.name)
                 verify_zip(item,a.cancel)
-            elif item.suffix.lower() in {".7z",".rar"}:
-                raise RomError("unsafe_zip","Arquivo compactado interno não verificado")
+            else:
+                with item.open("rb") as stream:
+                    head = stream.read(8)
+                if item.suffix.lower() in {".7z",".rar"} or head.startswith((b"7z\xbc\xaf\x27\x1c",b"Rar!\x1a\x07")):
+                    raise RomError("unsafe_zip","Arquivo compactado interno não verificado")
+                safe_payload_file(item, a.cancel, progress=True)
+            emit("PROGRESS", "verify", idx, len(files))
         if not files:
             raise RomError("empty_pkg", "Arquivo compactado sem ROM")
         # CPS: o .7z individual e um romset arcade. Em vez de instalar
@@ -454,6 +581,7 @@ def run(a):
     if os.path.lexists(target):
         raise RomError("exists", "Já existe: " + target.name)
     check_cancel(a.cancel)
+    shield_event("clear")
     emit("PHASE", "install", 1)
     if staged == src:
         # FAT32/exFAT dos cartoes SD nao suportam hard links (os.link -> EPERM).
@@ -494,6 +622,28 @@ def run(a):
     emit("DONE", target_name, "1" if direct else "0")
 
 def main():
+    global HASH_DB
+    if sys.argv[1:] == ["--shield-self-test"]:
+        import io
+        import tempfile
+        marker_ok = False
+        try:
+            scan_block(b"ordinary bytes")
+            scan_block(b"prefix EICAR-STANDARD-ANTIVIRUS-" + b"TEST-FILE suffix")
+        except RomError as exc:
+            marker_ok = exc.code == "shield_blocked"
+        fixture = b"abc"
+        HASH_DB = {hashlib.sha256(fixture).hexdigest()}
+        hash_ok = False
+        with tempfile.TemporaryDirectory() as td:
+            try:
+                scan_stream(io.BytesIO(fixture), str(Path(td) / "cancel"))
+            except RomError as exc:
+                hash_ok = exc.code == "shield_blocked" and "SHA-256" in exc.msg
+        if marker_ok and hash_ok:
+            print("ROM_SHIELD_SELF_TEST_OK", flush=True)
+            return
+        sys.exit(2)
     parser = argparse.ArgumentParser()
     for field in ("source", "stage", "dest", "system", "filename", "slug", "format", "cancel"):
         parser.add_argument("--" + field, required=True)
@@ -501,8 +651,11 @@ def main():
     parser.add_argument("--margin", type=int, default=33554432)
     parser.add_argument("--sevenzip", default="")
     parser.add_argument("--recovered", action="store_true")
+    parser.add_argument("--shield-db")
     a = parser.parse_args()
     try:
+        if a.shield_db:
+            HASH_DB = load_hash_db(a.shield_db)
         run(a)
     except RomError as exc:
         emit("ERROR", exc.code, exc.msg[:160])

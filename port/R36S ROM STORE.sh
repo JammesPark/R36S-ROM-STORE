@@ -13,19 +13,63 @@ BR_SDL_SET=${SDL_GAMECONTROLLERCONFIG+1}; BR_SDL_ORIG="$SDL_GAMECONTROLLERCONFIG
 
 SCRIPT_REAL=$(readlink -f -- "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")
 SCRIPT_PARENT=$(dirname -- "$SCRIPT_REAL")
-controlfolder=""
-for pm_dir in /opt/system/Tools/PortMaster /opt/tools/PortMaster "$XDG_DATA_HOME/PortMaster" "$SCRIPT_PARENT/PortMaster" /roms/ports/PortMaster /roms2/ports/PortMaster /storage/roms/ports/PortMaster /storage/roms2/ports/PortMaster; do
-  if [ -f "$pm_dir/control.txt" ]; then controlfolder="$pm_dir"; break; fi
-done
-controlfolder=${controlfolder:-/roms/ports/PortMaster}
-
-HAS_PM=0
-if [ -f "$controlfolder/control.txt" ]; then
-  source "$controlfolder/control.txt"
-  [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
-  if declare -F get_controls >/dev/null; then get_controls; fi
-  HAS_PM=1
+# BEGIN R36S PortMaster discovery
+# Configuration and runtime trees can be separate on ROCKNIX.
+R36S_OS_ID=""
+if [ -r /etc/os-release ]; then
+  R36S_OS_ID=$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
 fi
+R36S_PM_CANDIDATES=(
+  /opt/system/Tools/PortMaster /opt/tools/PortMaster
+  "$XDG_DATA_HOME/PortMaster" "$SCRIPT_PARENT/PortMaster"
+  /roms/ports/PortMaster /roms2/ports/PortMaster
+  /storage/roms/ports/PortMaster /storage/roms2/ports/PortMaster
+)
+case "${R36S_OS_ID,,}" in
+  rocknix)
+    R36S_PM_CANDIDATES+=("/storage/.config/PortMaster" "/usr/config/PortMaster")
+    ;;
+esac
+r36s_find_pm_control() {
+  local d
+  for d in "$@"; do
+    if [ -f "$d/control.txt" ] && [ -r "$d/control.txt" ]; then
+      printf '%s\n' "$d"; return 0
+    fi
+  done
+  return 1
+}
+r36s_find_pm_runtime() {
+  local d
+  for d in "$@"; do
+    if [ -f "$d/runtimes/love_11.5/love.txt" ] && [ -r "$d/runtimes/love_11.5/love.txt" ]; then
+      printf '%s\n' "$d"; return 0
+    fi
+  done
+  return 1
+}
+R36S_PM_CONTROL=$(r36s_find_pm_control "${R36S_PM_CANDIDATES[@]}") || R36S_PM_CONTROL=""
+controlfolder=${R36S_PM_CONTROL:-/roms/ports/PortMaster}
+HAS_PM=0
+if [ -n "$R36S_PM_CONTROL" ]; then
+  if source "$R36S_PM_CONTROL/control.txt"; then
+    # Some firmware control scripts export a conventional alias that may
+    # not exist on this device. Prefer a real runtime tree when available.
+    case "${CFW_NAME:-$R36S_OS_ID}" in
+      ROCKNIX|Rocknix|rocknix)
+        pm_runtime=$(r36s_find_pm_runtime "$controlfolder" "${R36S_PM_CANDIDATES[@]}") || pm_runtime=""
+        [ -n "$pm_runtime" ] && controlfolder="$pm_runtime"
+        ;;
+    esac
+    [ -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && source "${controlfolder}/mod_${CFW_NAME}.txt"
+    if [ "$controlfolder" != "$R36S_PM_CONTROL" ] && [ ! -f "${controlfolder}/mod_${CFW_NAME}.txt" ] && [ -f "$R36S_PM_CONTROL/mod_${CFW_NAME}.txt" ]; then
+      source "$R36S_PM_CONTROL/mod_${CFW_NAME}.txt"
+    fi
+    if declare -F get_controls >/dev/null; then get_controls; fi
+    HAS_PM=1
+  fi
+fi
+# END R36S PortMaster discovery
 
 # A loja usa o mesmo cartao onde o launcher foi realmente colocado.
 # PortMaster pode indicar outro cartao em control.txt; nao confundir essa opcao
@@ -52,6 +96,12 @@ cd "$GAMEDIR" || exit 1
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 echo "[launcher] R36S ROM STORE BETA - $(date)"
 echo "[launcher] GAMEDIR=$GAMEDIR  PortMaster=$HAS_PM ($controlfolder)"
+echo "[launcher] runtime discovery v2; OS=$R36S_OS_ID; control=${R36S_PM_CONTROL:-not-found}"
+for pm_dir in "${R36S_PM_CANDIDATES[@]}"; do
+  [ -d "$pm_dir" ] || continue
+  echo "[launcher] PM candidate: $pm_dir"
+  [ ! -f "$pm_dir/runtimes/love_11.5/love.txt" ] || echo "[launcher] LÖVE descriptor: $pm_dir/runtimes/love_11.5/love.txt"
+done
 # Prefer PortMaster firmware metadata, then standard os-release; no required .OS.
 if [ -z "${CFW_NAME:-}" ] && [ -r /etc/os-release ]; then
   CFW_NAME=$(sed -n 's/^ID=//p' /etc/os-release | head -n 1 | tr -d '"')
@@ -115,13 +165,27 @@ r36s_select_love() {
   arch="${DEVICE_ARCH:-$(uname -m)}"
   case "$arch" in arm64) arch=aarch64 ;; esac
   echo "[runtime] Firmware=${CFW_NAME:-unknown} Arch=$arch GLIBC=${CFW_GLIBC:-unknown}"
-  if [ "$HAS_PM" = 1 ] && [ -f "$controlfolder/runtimes/love_11.5/love.txt" ]; then
+  # ROCKNIX may have a separate configuration root. Never execute a
+  # random binary from a recursive search; only known PortMaster descriptors.
+  local runtime_root="$controlfolder"
+  case "${CFW_NAME,,}" in
+    rocknix)
+      if declare -F r36s_find_pm_runtime >/dev/null; then
+        runtime_root=$(r36s_find_pm_runtime "$controlfolder" "${R36S_PM_CANDIDATES[@]}") || runtime_root="$controlfolder"
+      fi ;;
+  esac
+  if [ "$HAS_PM" = 1 ] && [ -f "$runtime_root/runtimes/love_11.5/love.txt" ]; then
+    local controlfolder="$runtime_root"
     runtime_dir="$controlfolder/runtimes/love_11.5"
+    echo "[runtime] PortMaster descriptor: $runtime_dir/love.txt"
     pm_paths="${LD_LIBRARY_PATH:-}"
     unset LOVE_BINARY LOVE_RUN LOVE_GPTK
     # PortMaster sets the executable and runtime location; its documented
     # LOVE_RUN is env LD_LIBRARY_PATH=runtime:existing executable.
-    source "$runtime_dir/love.txt" || return 1
+    if ! source "$runtime_dir/love.txt"; then
+      echo "[runtime] PortMaster descriptor could not be loaded"
+      unset LOVE_BINARY
+    fi
     r36s_add_libpath "$runtime_dir/libs.$arch"
     r36s_add_libpath "$GAMEDIR/libs.$arch"
     r36s_add_existing_paths "$pm_paths"
@@ -154,12 +218,19 @@ r36s_select_love() {
   system_love=$(command -v love 2>/dev/null) || system_love=""
   R36S_LIBPATH=""
   r36s_add_existing_paths "$BR_LD_ORIG"
-  if [ -n "$system_love" ] && r36s_probe_love "$system_love" "$R36S_LIBPATH"; then
-    R36S_LOVE_BINARY="$system_love"
-    LOVE_GPTK=$(basename "$system_love")
-    echo "[runtime] Using firmware LÖVE 11.5"
-    return 0
-  fi
+  local -a system_candidates=("$system_love")
+  case "${CFW_NAME,,}" in
+    rocknix) r36s_add_libpath /usr/lib/compat; system_candidates+=(/usr/bin/love /usr/local/bin/love) ;;
+  esac
+  for system_love in "${system_candidates[@]}"; do
+    [ -n "$system_love" ] && [ -x "$system_love" ] || continue
+    if r36s_probe_love "$system_love" "$R36S_LIBPATH"; then
+      R36S_LOVE_BINARY="$system_love"
+      LOVE_GPTK=$(basename "$system_love")
+      echo "[runtime] Using firmware LÖVE 11.5"
+      return 0
+    fi
+  done
   echo "[runtime] No working LÖVE 11.5. Update PortMaster or install the validated private package."
   return 1
 }
@@ -307,7 +378,27 @@ while true; do
     (
       export LD_LIBRARY_PATH="$R36S_LIBPATH"
       if [ -n "${sdl_controllerconfig:-}" ]; then export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"; fi
-      if [ "$HAS_PM" = 1 ] && declare -F pm_platform_helper >/dev/null; then
+      # ArchR's default PM helper matches app_id against the binary basename,
+      # which is not necessarily the SDL window's actual app_id.
+      # Preserve the original helper for dual-screen devices and other firmwares.
+      archr_pid_fullscreen=0
+      fullscreen_pid=""
+      case "${CFW_NAME,,}" in
+        archr|arch-r)
+          if [ "${DEVICE_HAS_DUAL_SCREEN:-false}" != true ] \
+            && { [ -n "${SWAYSOCK:-}" ] || [[ "${UI_SERVICE:-}" == *sway* ]]; } \
+            && command -v python3 >/dev/null 2>&1 && command -v swaymsg >/dev/null 2>&1 \
+            && [ -f "$GAMEDIR/bin/archr_fullscreen.py" ]; then
+            archr_pid_fullscreen=1
+          fi ;;
+      esac
+      if [ "$archr_pid_fullscreen" = 1 ]; then
+        # Retain the dialog-close side effect of the ArchR PortMaster helper.
+        if [ "$HAS_PM" = 1 ] && [ -n "${PM_PIPE:-}" ] && [ -e "$PM_PIPE" ] \
+          && declare -F PortMasterDialogExit >/dev/null; then
+          PortMasterDialogExit
+        fi
+      elif [ "$HAS_PM" = 1 ] && declare -F pm_platform_helper >/dev/null; then
         pm_platform_helper "$R36S_LOVE_BINARY"
       fi
       # Only start the mapper after the dependency probe; clean up our own PID.
@@ -316,8 +407,20 @@ while true; do
         $GPTOKEYB "$LOVE_GPTK" &
         mapper_pid=$!
       fi
-      trap 'if [ -n "$mapper_pid" ]; then kill "$mapper_pid" 2>/dev/null || :; wait "$mapper_pid" 2>/dev/null || :; fi' EXIT
-      "$R36S_LOVE_BINARY" "$GAMEDIR/game.love"
+      trap 'if [ -n "$fullscreen_pid" ]; then kill "$fullscreen_pid" 2>/dev/null || :; wait "$fullscreen_pid" 2>/dev/null || :; fi; if [ -n "$mapper_pid" ]; then kill "$mapper_pid" 2>/dev/null || :; wait "$mapper_pid" 2>/dev/null || :; fi' EXIT
+      if [ "$archr_pid_fullscreen" = 1 ]; then
+        "$R36S_LOVE_BINARY" "$GAMEDIR/game.love" <&0 &
+        love_pid=$!
+        # Use the firmware's own Python and swaymsg library environment.
+        (
+          if [ -n "$BR_LD_SET" ]; then export LD_LIBRARY_PATH="$BR_LD_ORIG"; else unset LD_LIBRARY_PATH; fi
+          exec python3 "$GAMEDIR/bin/archr_fullscreen.py" "$love_pid"
+        ) &
+        fullscreen_pid=$!
+        wait "$love_pid"
+      else
+        "$R36S_LOVE_BINARY" "$GAMEDIR/game.love"
+      fi
     )
     LOVE_RC=$?
     if [ "$HAS_PM" = 1 ] && declare -F pm_finish >/dev/null; then pm_finish; fi

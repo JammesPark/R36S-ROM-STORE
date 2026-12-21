@@ -46,7 +46,7 @@ select_aria() {
           if [ -s "$ca" ]; then ARIA_CA="--ca-certificate=$ca"; break; fi
         done
         if [ -n "$ARIA_CA" ]; then
-          for base in /tmp /dev/shm; do
+          for base in ${ROM_ARIA_BASE:-/tmp /dev/shm}; do
             ARIA_TMP=$(umask 077; mktemp -d "$base/r36s-rom-aria2.XXXXXXXX" 2>/dev/null) || continue
             if cp -- "$bd/aria2c-arm64" "$ARIA_TMP/aria2c-arm64" &&
                (cd "$ARIA_TMP" && sha256sum -c "$bd/aria2c-arm64.sha256" >/dev/null 2>&1) &&
@@ -64,6 +64,27 @@ select_aria() {
   return 1
 }
 trap clean_aria 0
+if [ "$MODE" = "rom-aria" ]; then
+  case "$URL" in https://*) ;; *) exit 60 ;; esac
+  case "$4" in 1|2|4|8) ;; *) exit 2 ;; esac
+  ROM_ARIA_BASE="$5"
+  select_aria || exit 127
+  EXTRA=""
+  if [ "$ARIA_ORIGIN" = bundled ]; then
+    export OPENSSL_CONF=/dev/null OPENSSL_MODULES=/nonexistent
+  else
+    EXTRA="--follow-torrent=false --follow-metalink=false"
+  fi
+  exec "$ARIA" $ARIA_CA $EXTRA --no-conf=true --enable-rpc=false --no-netrc=true \
+    --check-certificate=true --file-allocation=none --enable-mmap=false \
+    --auto-file-renaming=false --allow-overwrite=false --continue=true --always-resume=true \
+    --split="$4" --max-connection-per-server="$4" --min-split-size=4M --piece-length=1M \
+    --allow-piece-length-change=false --disk-cache=8M --auto-save-interval=2 \
+    --stream-piece-selector=inorder --max-tries=1 --timeout=20 --connect-timeout=12 \
+    --summary-interval=1 --show-console-readout=true --human-readable=false \
+    --truncate-console-readout=false --enable-color=false --user-agent="$UA" \
+    --dir="$3" --out=multi -- "$URL"
+fi
 if [ "$MODE" = "aria2-status" ]; then
   if select_aria; then printf '%s\n' "$ARIA_ORIGIN"; exit 0; fi
   printf 'unavailable\n'; exit 1

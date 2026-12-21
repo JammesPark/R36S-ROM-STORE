@@ -323,6 +323,9 @@ local MSG = {
   path = L("O pacote tem um caminho não permitido: "),
   link = L("O pacote contém links ou arquivos especiais, que não são permitidos: "),
   integrity = L("O pacote está danificado (falhou no teste de integridade)."),
+  shield_blocked = L("ROM Shield: assinatura de teste ou ameaça conhecida detectada. Instalação bloqueada."),
+  shield_limit = L("ROM Shield: limite de segurança do arquivo excedido. Instalação bloqueada."),
+  shield_scan = L("ROM Shield: não foi possível verificar o arquivo. Instalação bloqueada."),
   rar_codec = L("O descompactador não suporta o método deste RAR. Não foi possível verificar a integridade. Ferramenta: "),
   extract = L("Falha ao extrair o pacote."),
   nothing = L("Nenhuma BIOS selecionada."),
@@ -350,6 +353,9 @@ local function finish(result)
   local j = B.job
   j.state = result
   j.finished = true
+  if j.shield or ((j.op=="analyze" or j.op=="install") and require("core.shield_history").is_block(j.error_code)) then
+    require("core.shield_history").finish(j,"BIOS","bios",result,j.error_code)
+  end
   if j.dl then
     local D = require("core.downloads")
     D.ext_finish(j.dl, result == "done" and "done" or (result == "cancelled" and "cancelled" or "error"),
@@ -405,7 +411,9 @@ function B.update()
   local j = B.job
   local m = B.out_ch:pop()
   while m do
-    if m.t == "phase" then j.phase = m.phase; j.done, j.total = 0, m.total; j.samples = {}
+    if m.t == "shield_quarantine" then j.shield_quarantine=m.slot
+    elseif m.t == "shield" then require("core.shield_history").event(j,m)
+    elseif m.t == "phase" then j.phase = m.phase; j.done, j.total = 0, m.total; j.samples = {}
     elseif m.t == "progress" then
       j.done = m.done
       if m.total and m.total > 0 then j.total = m.total end

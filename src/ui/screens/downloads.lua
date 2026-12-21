@@ -20,6 +20,7 @@ local ROW_H, LIST_Y = 92, 48
 local function visible() return 4+math.floor(math.max(0,(T.H or 480)-480)/(ROW_H+4)) end
 
 local STATE = {
+  paused = { "PAUSADO", T.c.yellow },
   waiting = { "AGUARDANDO", T.c.dim }, downloading = { L("BAIXANDO"), T.c.accent2 },
   extracting = { L("EXTRAINDO"), T.c.yellow }, installing = { L("INSTALANDO"), T.c.orange },
   done = { "CONCLUÍDO", T.c.green }, error = { "ERRO", T.c.red }, cancelled = { "CANCELADO", T.c.faint },
@@ -43,6 +44,12 @@ local function port_of(e) if e.section=="themes" then return nil end; return e.p
 
 --- linha de numeros reais da etapa atual / resultado final
 local function detail_line(e)
+  if e.state=="paused" then
+    return U.format_bytes(e.done or 0).." • "..(e.reason or L("Retomar download"))
+  end
+  if e.shield and e.shield.state=="scanning" then
+    return require("core.shield_history").details(e.shield)
+  end
   if e.state == "error" then return (require("core.downloads").error_text(e):gsub("\n", " ")) end
   if e.state == "cancelled" then return L("Cancelado") .. (e.date and (L(" em ") .. e.date) or "") end
   if e.state == "waiting" then return L("Na fila: começa quando a operação atual terminar.") end
@@ -136,7 +143,9 @@ function S:draw()
     -- nome + tipo de operacao
     local tx = 74
     G.text_fit(T.f.bodyb, e.name, tx, y + 5, T.W - 230, T.c.text)
-    G.text_fit(T.f.small, e.op or Downloads.op_label(nil, e.section), tx, y + 23, T.W - 230, T.c.faint)
+    local shield=e.shield
+    local color=shield and (shield.state=="clear" and T.c.green or shield.state=="blocked" and T.c.red or shield.state=="scanning" and T.c.yellow or T.c.dim) or T.c.faint
+    G.text_fit(T.f.small, shield and require("core.shield_history").line(shield,true) or e.op or Downloads.op_label(nil, e.section), tx, y + 23, T.W - 230, color)
     -- estado + porcentagem real
     local pct = Downloads.percent(e)
     local status = require("lib.i18n").tr(st[1])
@@ -183,6 +192,11 @@ function S:information(e)
   if e.date then body[#body+1]=L("Data")..": "..e.date end
   if e.dl_total and e.dl_total>0 then body[#body+1]=L("Tamanho")..": "..U.format_bytes(e.dl_total) end
   body[#body+1]=detail_line(e)
+  if e.shield then
+    local H=require("core.shield_history")
+    body[#body+1]=H.line(e.shield)
+    body[#body+1]=H.details(e.shield)
+  end
   local buttons={}
   local function add(label,fn) buttons[#buttons+1]={label=L(label),fn=fn} end
   local screen,params=Downloads.target(e,Catalog)
@@ -196,12 +210,28 @@ function S:information(e)
       add("Ver progresso",function() if e.job and not e.job.finished then e.job.background=false;Downloads.background=false end end)
     end
     if not e.job.finished and (e.phase=="download" or (not e.ext and e.job.phase=="download")) and (not e.ext or e.cancel_fn) then
+      if e.key_sd then
+        add("Pausar download",function()
+          if e.job and e.job==require("core.installer").job then require("core.installer").pause() end
+        end)
+      end
       add("Cancelar download",function()
         if not e.job or e.job.finished or (e.phase~="download" and (e.ext or e.job.phase~="download")) then return end
         App.show_dialog({title=L("Cancelar download?"),kind="warn",body=e.name,
           buttons={{label=L("CANCELAR DOWNLOAD"),fn=function() if e.job and not e.job.finished and (e.phase=="download" or (not e.ext and e.job.phase=="download")) then Downloads.cancel(e) end end},{label=L("VOLTAR")}},sel=2})
       end)
     end
+  elseif e.state=="paused" then
+    add("Retomar download",function()
+      local ok,why=Downloads.resume(e)
+      if not ok then App.toast(why,"warn") end
+    end)
+    add("Cancelar download",function()
+      App.show_dialog({title=L("Apagar download parcial?"),kind="warn",body=e.name,
+        buttons={{label=L("APAGAR"),fn=function()
+          if e.state=="paused" and not Downloads.cancel(e) then App.toast(L("Cartão indisponível ou download ocupado."),"warn") end
+        end},{label=L("VOLTAR")}},sel=2})
+    end)
   elseif e.state=="waiting" then
     add("Tirar da fila",function()
       if e.state~="waiting" then return end
